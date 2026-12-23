@@ -1,5 +1,4 @@
-"""Wygasanie kodu, limit blednych prob i limit wysylek."""
-from app.verification import MAX_ATTEMPTS, MAX_SENDS_PER_WINDOW
+from app.services.verification import MAX_ATTEMPTS, MAX_SENDS_PER_WINDOW
 
 EMAIL = "jan@example.com"
 

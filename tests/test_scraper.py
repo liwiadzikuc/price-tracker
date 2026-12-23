@@ -1,9 +1,8 @@
-"""Testy logiki parsowania cen - bez sieci, bez OpenAI, bez przegladarki."""
 from types import SimpleNamespace
 
 import pytest
 
-import app.scraper as scraper
+import app.integrations.scraper.pipeline as scraper
 
 
 # ---------- extract_price_regex_heuristic ----------
@@ -109,7 +108,7 @@ def pipeline(monkeypatch):
         state.called.append("html")
         return state.html
 
-    def fake_ai(fragment):
+    def fake_ai(fragment, api_key=None):
         state.called.append("ai")
         return state.ai
 

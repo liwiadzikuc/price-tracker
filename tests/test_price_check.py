@@ -111,16 +111,15 @@ def test_scheduler_persists_alert_for_last_product(client, product, fake_scraper
     assert len(sent_emails["alerts"]) == 2
 
 
-def test_scheduler_error_in_one_product_does_not_break_others(client, product, fake_scraper, monkeypatch, db):
+def test_scheduler_error_in_one_product_does_not_break_others(client, product, fake_scraper, db):
     second = _add_product(client, product["user"]["user_id"], "Kurtka", 50.0)
-    import app.main as main
 
     def flaky_scrape(url):
         if url.endswith("/buty"):
             raise RuntimeError("strona nie odpowiada")
         return 70.0
 
-    monkeypatch.setattr(main, "scrape_price", flaky_scrape)
+    fake_scraper.handler = flaky_scrape
 
     assert client.get("/run-scheduler-once").status_code == 200
 

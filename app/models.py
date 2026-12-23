@@ -1,4 +1,4 @@
-from app.database import Base
+from app.core.db import Base
 from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey,Boolean
 from sqlalchemy.sql import false, func
 from sqlalchemy.orm import relationship

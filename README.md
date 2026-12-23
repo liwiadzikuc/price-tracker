@@ -25,6 +25,25 @@ Projekt składa się z backendu w Pythonie oraz prostego frontendu w HTML, CSS i
 
 ---
 
+## Struktura kodu
+
+```
+app/
+  main.py          składa aplikację: routery, CORS, scheduler (bez logiki)
+  api/             endpointy HTTP + deps.py (dependency injection) + errors.py (błędy -> kody HTTP)
+  services/        logika biznesowa (rejestracja, weryfikacja, produkty, sprawdzanie cen)
+  repositories/    jedyne miejsce z zapytaniami do bazy
+  integrations/    świat zewnętrzny za interfejsami: mailer (SMTP), scraper (HTTP/AI/Selenium)
+  jobs/            scheduler sprawdzający ceny w tle
+  core/            konfiguracja (.env), baza, hasła, zegar
+  models.py        tabele (SQLAlchemy)
+  schemas.py       dane wejścia/wyjścia API (Pydantic)
+```
+
+Zależności idą w jedną stronę: `api → services → repositories → models`. Serwisy dostają repozytoria, mailera i scraper przez konstruktor, a `api/deps.py` składa je przez `Depends`. W testach podmienia się je przez `app.dependency_overrides`. Podział pilnuje `tests/test_architecture.py`.
+
+---
+
 ## Uruchomienie lokalne
 
 Wymagania: Python 3.11, Docker Desktop.

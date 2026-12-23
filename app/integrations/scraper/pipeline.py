@@ -1,12 +1,10 @@
-import os
 import re
 import asyncio
 import httpx
 from openai import OpenAI
 import random
-from app.selenium_scraper import scrape_price_selenium
+from app.integrations.scraper.browser import scrape_price_selenium
 
-API_KEY = os.getenv("OPENAI_API_KEY")
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
@@ -78,12 +76,12 @@ def extract_price_fragments(html: str) -> str:
     return fragment[:5000]
 
 
-def scrape_price_ai(fragment: str) -> float | None:
+def scrape_price_ai(fragment: str, api_key: str | None = None) -> float | None:
     if not fragment:
         return None
 
     try:
-        client = client = OpenAI()
+        client = OpenAI(api_key=api_key)
 
 
         prompt = (
@@ -110,7 +108,7 @@ def scrape_price_ai(fragment: str) -> float | None:
         print("AI SCRAPER ERROR:", e)
         return None
 
-async def scrape_price_async(url: str) -> float | None:
+async def scrape_price_async(url: str, api_key: str | None = None) -> float | None:
     print("\n--- AI/HEURISTIC SCRAPER START ---")
     html = await scrape_raw_html(url)
     price_regex = extract_price_regex_heuristic(html)
@@ -121,7 +119,7 @@ async def scrape_price_async(url: str) -> float | None:
     print("--- HEURISTIC SCRAPER FAILED, switching to AI ---")
     if html:
         fragment = extract_price_fragments(html)
-        price_ai = scrape_price_ai(fragment)
+        price_ai = scrape_price_ai(fragment, api_key)
 
         print("AI SCRAPER RESULT:", price_ai)
 

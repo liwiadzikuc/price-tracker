@@ -1,9 +1,11 @@
 import os
 
-# Musi byc ustawione PRZED importem aplikacji: app.database czyta DATABASE_URL przy imporcie.
-# load_dotenv() nie nadpisuje istniejacych zmiennych, wiec testy nigdy nie dotkna bazy z pliku .env.
+# Musi byc ustawione PRZED importem aplikacji: app.core.db tworzy silnik bazy przy imporcie.
+# Zmienne srodowiskowe maja pierwszenstwo przed .env, wiec testy nigdy nie dotkna bazy z pliku .env.
 os.environ["DATABASE_URL"] = "sqlite://"
-os.environ.setdefault("OPENAI_API_KEY", "test-key")
+os.environ["OPENAI_API_KEY"] = "test-key"
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -11,9 +13,9 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
-import app.main as main  # noqa: E402
-import app.services as services  # noqa: E402
-from app.database import Base  # noqa: E402
+from app.api.deps import get_clock, get_mailer, get_scraper  # noqa: E402
+from app.core.db import Base, get_db  # noqa: E402
+from app.main import app  # noqa: E402
 
 
 @pytest.fixture
@@ -56,17 +58,25 @@ def no_real_smtp(monkeypatch):
     monkeypatch.setattr("smtplib.SMTP", _fail)
 
 
-@pytest.fixture
-def sent_emails(monkeypatch):
-    """Przechwytuje wywolania funkcji mailowych (app.main i app.services)."""
-    sent = {"verification": [], "alerts": []}
+# ---------- falszywe zaleznosci (podawane przez dependency_overrides) ----------
 
-    def fake_verification(recipient_email, code):
-        sent["verification"].append({"email": recipient_email, "code": code})
+class FakeMailer:
+    """Implementuje EmailSender; zapamietuje maile. deliver=False symuluje awarie SMTP."""
+
+    def __init__(self):
+        self.sent = {"verification": [], "alerts": []}
+        self.deliver = True
+
+    def send_verification_code(self, recipient_email, code):
+        if not self.deliver:
+            return False
+        self.sent["verification"].append({"email": recipient_email, "code": code})
         return True
 
-    def fake_alert(recipient_email, product_name, price, target_price, product_url):
-        sent["alerts"].append(
+    def send_price_alert(self, recipient_email, product_name, price, target_price, product_url):
+        if not self.deliver:
+            return False
+        self.sent["alerts"].append(
             {
                 "email": recipient_email,
                 "product_name": product_name,
@@ -77,13 +87,57 @@ def sent_emails(monkeypatch):
         )
         return True
 
-    monkeypatch.setattr(main, "send_verification_email", fake_verification)
-    monkeypatch.setattr(services, "send_price_alert_email", fake_alert)
-    return sent
+
+class FakeScraper:
+    """Implementuje PriceScraper. Ustaw .price albo .handler(url) (moze rzucic wyjatek)."""
+
+    def __init__(self):
+        self.price = None
+        self.handler = None
+        self.calls = []
+
+    async def get_price(self, url):
+        self.calls.append(url)
+        if self.handler:
+            return self.handler(url)
+        return self.price
+
+
+class FakeClock:
+    """Sterowany czas. Uzycie: clock.advance(minutes=15)."""
+
+    def __init__(self):
+        self.now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, **kwargs):
+        self.now += timedelta(**kwargs)
 
 
 @pytest.fixture
-def client(db_sessionmaker, sent_emails, monkeypatch):
+def mailer():
+    return FakeMailer()
+
+
+@pytest.fixture
+def sent_emails(mailer):
+    return mailer.sent
+
+
+@pytest.fixture
+def fake_scraper():
+    return FakeScraper()
+
+
+@pytest.fixture
+def clock():
+    return FakeClock()
+
+
+@pytest.fixture
+def client(db_sessionmaker, mailer, fake_scraper, clock):
     def override_get_db():
         session = db_sessionmaker()
         try:
@@ -91,54 +145,13 @@ def client(db_sessionmaker, sent_emails, monkeypatch):
         finally:
             session.close()
 
-    main.app.dependency_overrides[main.get_db] = override_get_db
-    # scheduler uzywa SessionLocal bezposrednio, nie przez Depends
-    monkeypatch.setattr(main, "SessionLocal", db_sessionmaker)
-    # Bez "with TestClient(...)" -> nie odpala sie startup, czyli APScheduler nie startuje.
-    yield TestClient(main.app)
-    main.app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def fake_scraper(monkeypatch):
-    """Ustawia cene, ktora 'zwroci' scraper. Uzycie: fake_scraper.price = 99.99"""
-
-    class FakeScraper:
-        price = None
-        calls = []
-
-    fake = FakeScraper()
-    fake.calls = []
-
-    async def fake_async(url):
-        fake.calls.append(url)
-        return fake.price
-
-    def fake_sync(url):
-        fake.calls.append(url)
-        return fake.price
-
-    monkeypatch.setattr(main, "scrape_price_async", fake_async)
-    monkeypatch.setattr(main, "scrape_price", fake_sync)
-    return fake
-
-
-@pytest.fixture(autouse=True)
-def clock(monkeypatch):
-    """Sterowany czas dla app.verification. Uzycie: clock.advance(minutes=15)."""
-    from datetime import datetime, timedelta, timezone
-
-    import app.verification as verification
-
-    class Clock:
-        now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
-
-        def advance(self, **kwargs):
-            self.now += timedelta(**kwargs)
-
-    c = Clock()
-    monkeypatch.setattr(verification, "utcnow", lambda: c.now)
-    return c
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_mailer] = lambda: mailer
+    app.dependency_overrides[get_scraper] = lambda: fake_scraper
+    app.dependency_overrides[get_clock] = lambda: clock
+    # Bez "with TestClient(...)" -> nie odpala sie lifespan, czyli APScheduler nie startuje.
+    yield TestClient(app)
+    app.dependency_overrides.clear()
 
 
 # ---------- helpery ----------

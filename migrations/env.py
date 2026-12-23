@@ -4,7 +4,8 @@ from alembic import context
 from sqlalchemy import create_engine
 
 import app.models  # noqa: F401 - import rejestruje tabele w Base.metadata
-from app.database import DATABASE_URL, Base
+from app.core.config import get_settings
+from app.core.db import Base
 
 config = context.config
 
@@ -16,7 +17,7 @@ target_metadata = Base.metadata
 
 def _url() -> str:
     # testy podaja wlasna baze przez config.attributes, normalnie bierzemy DATABASE_URL z .env
-    return config.attributes.get("url") or DATABASE_URL
+    return config.attributes.get("url") or get_settings().database_url
 
 
 def run_migrations_offline() -> None:
