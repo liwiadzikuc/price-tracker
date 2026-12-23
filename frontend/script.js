@@ -65,9 +65,32 @@ async function login() {
         document.getElementById("login-password").value = "";
         updateUI();
         loadProducts(); 
+    } else if (data.detail === "Account not verified") {
+        alert("Konto nie jest jeszcze zweryfikowane. Wpisz kod z maila albo wyślij nowy.");
+        showVerify(email);
     } else {
         alert("Błędny login lub hasło");
     }
+}
+
+function showVerify(email) {
+    document.getElementById("verify-email").value = email;
+    document.getElementById("login").style.display = "none";
+    document.getElementById("verify").style.display = "block";
+}
+
+async function resendCode() {
+    const email = document.getElementById("verify-email").value;
+    if (!email) return alert("Wpisz adres e-mail.");
+
+    const res = await fetch(`${API}/resend-code`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email })
+    });
+    const data = await res.json();
+
+    alert(res.ok ? data.message : "Błąd: " + data.detail);
 }
 
 async function register() {
@@ -83,12 +106,10 @@ async function register() {
     const data = await res.json();
 
     if (res.ok) {
-        alert("Rejestracja udana! Sprawdź maila i wpisz kod.");
-        document.getElementById("verify-email").value = email;
+        alert(data.message);
         document.getElementById("reg-email").value = "";
         document.getElementById("reg-password").value = "";
-        document.getElementById("login").style.display = "none";
-        document.getElementById("verify").style.display = "block";
+        showVerify(email);
     } else {
         alert("Błąd rejestracji: " + data.detail);
     }
