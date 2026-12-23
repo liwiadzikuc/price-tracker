@@ -25,6 +25,22 @@ Projekt składa się z backendu w Pythonie oraz prostego frontendu w HTML, CSS i
 
 ---
 
+## Uruchomienie lokalne
+
+Wymagania: Python 3.11, Docker Desktop.
+
+```bash
+cp .env.example .env
+docker compose up -d db
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements-dev.txt
+alembic upgrade head             
+uvicorn app.main:app --reload
+```
+
+---
+
 ## Baza danych i migracje (Alembic)
 
 Schematem bazy zarządza Alembic (`migrations/`). Aplikacja **nie tworzy tabel sama** — przed pierwszym uruchomieniem i po każdym pullu z nową migracją:
