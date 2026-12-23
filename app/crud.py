@@ -59,6 +59,8 @@ def update_product(db: Session,product_id: int, product_in: ProductUpdate):
     update_data = product_in.model_dump(exclude_unset=True) # exclude_unset=True pominiecie pol ktorych nie ma w zadaniu
     for key, value in update_data.items():
         setattr(product, key, value)
+    if "target_price" in update_data:
+        product.alert_sent = False
 
     db.add(product)
     db.commit()
