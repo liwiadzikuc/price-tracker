@@ -8,10 +8,11 @@ from random import randint
 from app.database import Base, SessionLocal, engine
 from app.models import Product, PriceHistory, PriceAlert
 from app.schemas import ProductCreate, ProductRead, ProductUpdate, UserCreate, UserLogin, VerifyCode
-from app.crud import create_product, update_product, delete_product, create_user, get_user_by_id,get_user_email,get_user_by_email,verify_user, set_verification_code
+from app.crud import create_product, update_product, delete_product, create_user, get_user_by_id,get_user_by_email,verify_user, set_verification_code
 from app.scraper import scrape_price_async, scrape_price
 from apscheduler.schedulers.background import BackgroundScheduler
-from app.mailer import send_price_alert_email, send_verification_email
+from app.mailer import send_verification_email
+from app.services import record_price
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -127,26 +128,7 @@ async def check_price(id: int, db: Session = Depends(get_db)):
     if price is None:
         raise HTTPException(status_code=400, detail="Cannot extract price from page")
 
-    if price <= product.target_price:
-        alert = PriceAlert(product_id=id, price=price)
-        db.add(alert)
-        recipient_email = get_user_email(db, product.user_id)
-        if recipient_email:
-            send_price_alert_email(
-                recipient_email=recipient_email,
-                product_name=product.name,
-                price=price,
-                target_price=product.target_price,
-                product_url=product.url
-            )
-        logger.info(f"ALERT! Price dropped for product {product.id}: {price}")
-
-    history_entry = PriceHistory(
-        product_id=id,
-        price=price
-    )
-    db.add(history_entry)
-    db.commit()
+    record_price(db, product, price)
 
     return {
         "product_id": id,
@@ -180,28 +162,12 @@ def scheduled_price_check():
                     logger.warning(f"No price found for product ID {product.id}")
                     continue
 
-                history = PriceHistory(
-                    product_id=product.id,
-                    price=price
-                )
-                db.add(history)
-                db.commit()
-
-                if price <= product.target_price:
-                    alert = PriceAlert(product_id=product.id, price=price)
-                    db.add(alert)
-                    send_price_alert_email(
-                        product_name=product.name,
-                        price=price,
-                        target_price=product.target_price,
-                        product_url=product.url
-                    )
-                    logger.info(f"ALERT! Price dropped for product {product.id}: {price}")
-
+                record_price(db, product, price)
                 logger.info(f"Saved price {price} for product ID {product.id}")
 
-            except Exception as e:
-                logger.error(f"Error while processing product {product.id}: {e}")
+            except Exception:
+                db.rollback()
+                logger.exception(f"Error while processing product {product.id}")
 
     except Exception as e:
         logger.error(f"Error during main scheduler loop: {e}")

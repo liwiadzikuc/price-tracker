@@ -1,6 +1,4 @@
-import pytest
-
-from app.models import PriceAlert, PriceHistory
+from app.models import PriceAlert, PriceHistory, Product
 
 
 # ---------- GET /products/{id}/check-price ----------
@@ -82,10 +80,6 @@ def test_scheduler_skips_product_when_scraper_fails(client, product, fake_scrape
     assert db.query(PriceHistory).count() == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: scheduled_price_check wywoluje send_price_alert_email bez recipient_email -> TypeError",
-)
 def test_scheduler_sends_alert_when_price_below_target(client, product, fake_scraper, sent_emails, db):
     fake_scraper.price = 50.0
 
@@ -94,3 +88,42 @@ def test_scheduler_sends_alert_when_price_below_target(client, product, fake_scr
     assert len(sent_emails["alerts"]) == 1
     assert sent_emails["alerts"][0]["email"] == "jan@example.com"
     assert db.query(PriceAlert).count() == 1
+
+
+def _add_product(client, user_id, name, target_price):
+    res = client.post(
+        "/products",
+        json={"name": name, "url": f"https://example.com/{name}", "target_price": target_price, "user_id": user_id},
+    )
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def test_scheduler_persists_alert_for_last_product(client, product, fake_scraper, sent_emails, db):
+    last = _add_product(client, product["user"]["user_id"], "Kurtka", 95.0)
+    fake_scraper.price = 90.0
+
+    client.get("/run-scheduler-once")
+
+    alerts = {a.product_id for a in db.query(PriceAlert).all()}
+    assert alerts == {product["id"], last["id"]}
+    assert db.query(PriceHistory).count() == 2
+    assert len(sent_emails["alerts"]) == 2
+
+
+def test_scheduler_error_in_one_product_does_not_break_others(client, product, fake_scraper, monkeypatch, db):
+    second = _add_product(client, product["user"]["user_id"], "Kurtka", 50.0)
+    import app.main as main
+
+    def flaky_scrape(url):
+        if url.endswith("/buty"):
+            raise RuntimeError("strona nie odpowiada")
+        return 70.0
+
+    monkeypatch.setattr(main, "scrape_price", flaky_scrape)
+
+    assert client.get("/run-scheduler-once").status_code == 200
+
+    history = db.query(PriceHistory).all()
+    assert [(h.product_id, h.price) for h in history] == [(second["id"], 70.0)]
+    assert db.query(Product).count() == 2

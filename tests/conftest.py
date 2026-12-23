@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 import app.main as main  # noqa: E402
+import app.services as services  # noqa: E402
 from app.database import Base  # noqa: E402
 
 
@@ -57,7 +58,7 @@ def no_real_smtp(monkeypatch):
 
 @pytest.fixture
 def sent_emails(monkeypatch):
-    """Przechwytuje wywolania funkcji mailowych uzywanych przez app.main."""
+    """Przechwytuje wywolania funkcji mailowych (app.main i app.services)."""
     sent = {"verification": [], "alerts": []}
 
     def fake_verification(recipient_email, code):
@@ -77,7 +78,7 @@ def sent_emails(monkeypatch):
         return True
 
     monkeypatch.setattr(main, "send_verification_email", fake_verification)
-    monkeypatch.setattr(main, "send_price_alert_email", fake_alert)
+    monkeypatch.setattr(services, "send_price_alert_email", fake_alert)
     return sent
 
 
