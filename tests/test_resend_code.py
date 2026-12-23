@@ -1,4 +1,3 @@
-import app.main as main
 from tests.conftest import PASSWORD
 
 GENERIC = "Jeśli konto istnieje i nie jest zweryfikowane, wysłaliśmy nowy kod."
@@ -42,18 +41,18 @@ def test_resend_for_unknown_email_sends_nothing(client, sent_emails):
     assert sent_emails["verification"] == []
 
 
-def test_resend_reports_mail_failure(client, register_user, monkeypatch, clock):
+def test_resend_reports_mail_failure(client, register_user, mailer, clock):
     register_user()
     clock.advance(seconds=61)
-    monkeypatch.setattr(main, "send_verification_email", lambda recipient_email, code: False)
+    mailer.deliver = False
 
     res = client.post("/resend-code", json={"email": "jan@example.com"})
 
     assert res.status_code == 503
 
 
-def test_register_reports_when_email_was_not_sent(client, monkeypatch):
-    monkeypatch.setattr(main, "send_verification_email", lambda recipient_email, code: False)
+def test_register_reports_when_email_was_not_sent(client, mailer):
+    mailer.deliver = False
 
     res = client.post("/register", json={"email": "jan@example.com", "password": PASSWORD})
 
@@ -66,12 +65,11 @@ def test_register_reports_email_sent(client):
     assert res.json()["email_sent"] is True
 
 
-def test_account_not_stuck_when_first_email_failed(client, sent_emails, monkeypatch, clock):
+def test_account_not_stuck_when_first_email_failed(client, sent_emails, mailer, clock):
     """Scenariusz z bledu #9: mail z kodem nie doszedl -> uzytkownik musi moc dokonczyc rejestracje."""
-    working_sender = main.send_verification_email
-    monkeypatch.setattr(main, "send_verification_email", lambda recipient_email, code: False)
+    mailer.deliver = False
     client.post("/register", json={"email": "jan@example.com", "password": PASSWORD})
-    monkeypatch.setattr(main, "send_verification_email", working_sender)
+    mailer.deliver = True
     clock.advance(seconds=61)
 
     assert client.post("/resend-code", json={"email": "jan@example.com"}).status_code == 200
