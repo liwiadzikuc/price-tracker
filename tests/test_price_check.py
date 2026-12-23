@@ -1,0 +1,96 @@
+import pytest
+
+from app.models import PriceAlert, PriceHistory
+
+
+# ---------- GET /products/{id}/check-price ----------
+
+def test_check_price_above_target_saves_history_without_alert(client, product, fake_scraper, sent_emails, db):
+    fake_scraper.price = 150.0
+
+    res = client.get(f"/products/{product['id']}/check-price")
+
+    assert res.status_code == 200
+    assert res.json()["current_price"] == 150.0
+    assert fake_scraper.calls == ["https://example.com/buty"]
+    assert db.query(PriceHistory).count() == 1
+    assert db.query(PriceAlert).count() == 0
+    assert sent_emails["alerts"] == []
+
+
+def test_check_price_below_target_creates_alert_and_sends_email(client, product, fake_scraper, sent_emails, db):
+    fake_scraper.price = 99.99
+
+    res = client.get(f"/products/{product['id']}/check-price")
+
+    assert res.status_code == 200
+    assert db.query(PriceAlert).one().price == 99.99
+    assert len(sent_emails["alerts"]) == 1
+    alert = sent_emails["alerts"][0]
+    assert alert["email"] == "jan@example.com"
+    assert alert["price"] == 99.99
+    assert alert["target_price"] == 100.0
+
+
+def test_check_price_equal_to_target_triggers_alert(client, product, fake_scraper, sent_emails):
+    fake_scraper.price = 100.0
+    client.get(f"/products/{product['id']}/check-price")
+    assert len(sent_emails["alerts"]) == 1
+
+
+def test_check_price_when_scraper_fails(client, product, fake_scraper, db):
+    fake_scraper.price = None
+
+    res = client.get(f"/products/{product['id']}/check-price")
+
+    assert res.status_code == 400
+    assert db.query(PriceHistory).count() == 0
+
+
+def test_check_price_missing_product(client, fake_scraper):
+    assert client.get("/products/999/check-price").status_code == 404
+    assert fake_scraper.calls == []
+
+
+def test_history_and_alerts_endpoints(client, product, fake_scraper):
+    for price in (120.0, 95.0):
+        fake_scraper.price = price
+        client.get(f"/products/{product['id']}/check-price")
+
+    history = client.get(f"/products/{product['id']}/history").json()
+    alerts = client.get(f"/products/{product['id']}/alerts").json()
+
+    assert [h["price"] for h in history] == [120.0, 95.0]
+    assert all(h["checked_at"] for h in history)
+    assert [a["price"] for a in alerts] == [95.0]
+
+
+# ---------- scheduler ----------
+
+def test_scheduler_saves_history_for_every_product(client, product, fake_scraper, db):
+    fake_scraper.price = 150.0
+
+    res = client.get("/run-scheduler-once")
+
+    assert res.status_code == 200
+    assert db.query(PriceHistory).count() == 1
+
+
+def test_scheduler_skips_product_when_scraper_fails(client, product, fake_scraper, db):
+    fake_scraper.price = None
+    client.get("/run-scheduler-once")
+    assert db.query(PriceHistory).count() == 0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="BUG: scheduled_price_check wywoluje send_price_alert_email bez recipient_email -> TypeError",
+)
+def test_scheduler_sends_alert_when_price_below_target(client, product, fake_scraper, sent_emails, db):
+    fake_scraper.price = 50.0
+
+    client.get("/run-scheduler-once")
+
+    assert len(sent_emails["alerts"]) == 1
+    assert sent_emails["alerts"][0]["email"] == "jan@example.com"
+    assert db.query(PriceAlert).count() == 1
