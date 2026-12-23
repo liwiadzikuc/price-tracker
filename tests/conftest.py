@@ -123,6 +123,24 @@ def fake_scraper(monkeypatch):
     return fake
 
 
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    """Sterowany czas dla app.verification. Uzycie: clock.advance(minutes=15)."""
+    from datetime import datetime, timedelta, timezone
+
+    import app.verification as verification
+
+    class Clock:
+        now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+        def advance(self, **kwargs):
+            self.now += timedelta(**kwargs)
+
+    c = Clock()
+    monkeypatch.setattr(verification, "utcnow", lambda: c.now)
+    return c
+
+
 # ---------- helpery ----------
 
 PASSWORD = "Sekret123!"

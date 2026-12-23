@@ -10,6 +10,11 @@ class User(Base):
     password = Column(String, nullable=False)
     is_verified = Column(Boolean, default=False)
     verification_code = Column(String, nullable=True)    
+    verification_code_expires_at = Column(DateTime(timezone=True), nullable=True)
+    verification_attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    verification_sent_at = Column(DateTime(timezone=True), nullable=True)
+    verification_window_start = Column(DateTime(timezone=True), nullable=True)
+    verification_send_count = Column(Integer, nullable=False, default=0, server_default="0")
     products = relationship("Product", back_populates="owner", cascade="all, delete-orphan")
 
 class Product(Base):

@@ -20,6 +20,9 @@ class VerifyCode(BaseModel):
     email: str
     code: str
 
+class ResendCode(BaseModel):
+    email: str
+
 class ProductBase(BaseModel):
     name: str
     url: str

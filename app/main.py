@@ -3,16 +3,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 import logging
 import bcrypt
-from random import randint
 
 from app.database import SessionLocal
 from app.models import Product, PriceHistory, PriceAlert
-from app.schemas import ProductCreate, ProductRead, ProductUpdate, UserCreate, UserLogin, VerifyCode
-from app.crud import create_product, update_product, delete_product, create_user, get_user_by_id,get_user_by_email,verify_user, set_verification_code
+from app.schemas import ProductCreate, ProductRead, ProductUpdate, UserCreate, UserLogin, VerifyCode, ResendCode
+from app.crud import create_product, update_product, delete_product, create_user, get_user_by_id,get_user_by_email
 from app.scraper import scrape_price_async, scrape_price
 from apscheduler.schedulers.background import BackgroundScheduler
 from app.mailer import send_verification_email
 from app.services import record_price
+from app import verification
+from app.verification import VerifyResult
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -64,10 +65,37 @@ def register(user_in: UserCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Email already registered")
 
     user = create_user(db, user_in)
-    code = str(randint(100000, 999999))
-    set_verification_code(db, user, code)
-    send_verification_email(user.email, code)
-    return {"message": "Rejestracja udana, sprawdź email i wpisz kod weryfikacyjny."}
+    email_sent = _send_new_verification_code(db, user)
+    if email_sent:
+        message = "Rejestracja udana, sprawdź email i wpisz kod weryfikacyjny."
+    else:
+        message = "Konto utworzone, ale nie udało się wysłać maila z kodem. Użyj opcji 'Wyślij kod ponownie'."
+    return {"message": message, "email_sent": email_sent}
+
+
+@app.post("/resend-code")
+def resend_code(data: ResendCode, db: Session = Depends(get_db)):
+    # Ta sama odpowiedz dla nieznanego maila i juz zweryfikowanego konta - nie zdradzamy, ktore konta istnieja.
+    generic = {"message": "Jeśli konto istnieje i nie jest zweryfikowane, wysłaliśmy nowy kod."}
+    user = get_user_by_email(db, data.email)
+    if not user or user.is_verified:
+        return generic
+    wait = verification.seconds_until_can_send(user)
+    if wait:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Za dużo prób wysłania kodu. Spróbuj ponownie za {wait} s.",
+            headers={"Retry-After": str(wait)},
+        )
+    if not _send_new_verification_code(db, user):
+        raise HTTPException(status_code=503, detail="Nie udało się wysłać maila, spróbuj ponownie za chwilę.")
+    return generic
+
+
+def _send_new_verification_code(db: Session, user) -> bool:
+    """Generuje nowy kod (stary przestaje dzialac) i wysyla go mailem. Zwraca, czy mail wyszedl."""
+    code = verification.issue_code(db, user)
+    return bool(send_verification_email(user.email, code))
 
 @app.post("/login")
 def login(user_in: UserLogin, db: Session = Depends(get_db)):
@@ -82,8 +110,12 @@ def login(user_in: UserLogin, db: Session = Depends(get_db)):
 
 @app.post("/verify")
 def verify(data: VerifyCode, db: Session = Depends(get_db)):
-    user = verify_user(db, data.email, data.code)
-    if not user:
+    result = verification.check_code(db, data.email, data.code)
+    if result is VerifyResult.EXPIRED:
+        raise HTTPException(status_code=400, detail="Kod wygasł. Wyślij nowy kod.")
+    if result is VerifyResult.TOO_MANY_ATTEMPTS:
+        raise HTTPException(status_code=400, detail="Za dużo błędnych prób. Wyślij nowy kod.")
+    if result is not VerifyResult.OK:
         raise HTTPException(status_code=400, detail="Invalid code or email")
 
     return {"message": "Konto zweryfikowane! Możesz się teraz zalogować."}
