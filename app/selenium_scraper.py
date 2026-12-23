@@ -37,7 +37,7 @@ def scrape_price_selenium(url: str) -> float | None:
                 final_price = driver.find_element(By.CSS_SELECTOR, "[data-test-id='final-price']").text
                 final_price = final_price.replace("zł", "").replace(",", ".").strip()
                 return float(re.findall(r"\d{2,4}\.\d{2}", final_price)[0])
-            except:
+            except Exception:
                 print("Eobuwie: price selector not found")
 
         # reszta
@@ -56,5 +56,5 @@ def scrape_price_selenium(url: str) -> float | None:
     finally:
         try:
             driver.quit()
-        except:
+        except Exception:
             pass

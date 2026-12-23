@@ -4,12 +4,11 @@ from sqlalchemy.orm import Session
 import logging
 import bcrypt
 from random import randint
-import app.db
 
-from app.database import SessionLocal
+from app.database import Base, SessionLocal, engine
 from app.models import Product, PriceHistory, PriceAlert
-from app.schemas import ProductCreate, ProductRead, ProductUpdate, UserCreate, UserRead, UserLogin, VerifyCode
-from app.crud import create_product, get_products, update_product, delete_product, create_user, get_user_by_id,get_user_email,get_user_by_email,verify_user, set_verification_code
+from app.schemas import ProductCreate, ProductRead, ProductUpdate, UserCreate, UserLogin, VerifyCode
+from app.crud import create_product, update_product, delete_product, create_user, get_user_by_id,get_user_email,get_user_by_email,verify_user, set_verification_code
 from app.scraper import scrape_price_async, scrape_price
 from apscheduler.schedulers.background import BackgroundScheduler
 from app.mailer import send_price_alert_email, send_verification_email
@@ -214,6 +213,9 @@ def scheduled_price_check():
 
 @app.on_event("startup")
 def start_scheduler():
+    # tworzenie tabel przy starcie aplikacji, a nie przy imporcie modulu
+    # (import bez bazy danych jest potrzebny w testach)
+    Base.metadata.create_all(bind=engine)
     logger.info("Starting APScheduler...")
     scheduler.add_job(
         scheduled_price_check,
