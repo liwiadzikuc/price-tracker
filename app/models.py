@@ -28,7 +28,6 @@ class PriceHistory(Base):
     __tablename__ = "price_history"
     id = Column(Integer, primary_key=True, index=True)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"))
-    product_id = Column(Integer, ForeignKey("products.id"))
     price = Column(Float, nullable=False)
     checked_at = Column(DateTime(timezone=True), server_default=func.now())
 
