@@ -127,3 +127,64 @@ def test_scheduler_error_in_one_product_does_not_break_others(client, product, f
     history = db.query(PriceHistory).all()
     assert [(h.product_id, h.price) for h in history] == [(second["id"], 70.0)]
     assert db.query(Product).count() == 2
+
+
+# ---------- alert tylko przy przekroczeniu progu ----------
+
+def _check(client, product_id, fake_scraper, price):
+    fake_scraper.price = price
+    res = client.get(f"/products/{product_id}/check-price")
+    assert res.status_code == 200, res.text
+
+
+def test_no_repeated_alert_while_price_stays_below_target(client, product, fake_scraper, sent_emails, db):
+    for price in (90.0, 85.0, 90.0):
+        _check(client, product["id"], fake_scraper, price)
+
+    assert len(sent_emails["alerts"]) == 1
+    assert sent_emails["alerts"][0]["price"] == 90.0
+    assert [a.price for a in db.query(PriceAlert).all()] == [90.0]
+    assert db.query(PriceHistory).count() == 3  # historia zapisuje sie zawsze
+
+
+def test_alert_again_after_price_goes_back_above_target(client, product, fake_scraper, sent_emails):
+    for price in (90.0, 120.0, 95.0):
+        _check(client, product["id"], fake_scraper, price)
+
+    assert [a["price"] for a in sent_emails["alerts"]] == [90.0, 95.0]
+
+
+def test_price_equal_to_target_does_not_reset_alert(client, product, fake_scraper, sent_emails):
+    for price in (90.0, 100.0, 95.0):
+        _check(client, product["id"], fake_scraper, price)
+
+    assert len(sent_emails["alerts"]) == 1
+
+
+def test_scheduler_does_not_repeat_alert_every_run(client, product, fake_scraper, sent_emails, db):
+    fake_scraper.price = 50.0
+
+    for _ in range(3):
+        client.get("/run-scheduler-once")
+
+    assert len(sent_emails["alerts"]) == 1
+    assert db.query(PriceAlert).count() == 1
+
+
+def test_changing_target_price_rearms_alert(client, product, fake_scraper, sent_emails):
+    _check(client, product["id"], fake_scraper, 90.0)
+
+    client.put(f"/products/{product['id']}", json={"target_price": 80.0})
+    _check(client, product["id"], fake_scraper, 90.0)  # powyzej nowego progu - cisza
+    _check(client, product["id"], fake_scraper, 75.0)  # przekroczenie nowego progu - alert
+
+    assert [a["price"] for a in sent_emails["alerts"]] == [90.0, 75.0]
+
+
+def test_editing_other_fields_keeps_alert_state(client, product, fake_scraper, sent_emails):
+    _check(client, product["id"], fake_scraper, 90.0)
+
+    client.put(f"/products/{product['id']}", json={"name": "Nowe buty"})
+    _check(client, product["id"], fake_scraper, 90.0)
+
+    assert len(sent_emails["alerts"]) == 1

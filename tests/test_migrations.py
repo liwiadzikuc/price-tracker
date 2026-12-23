@@ -77,3 +77,17 @@ def test_0002_keeps_existing_data(alembic_cfg, engine):
     with engine.connect() as conn:
         rows = conn.execute(text("SELECT product_id, price FROM price_history")).all()
     assert [tuple(r) for r in rows] == [(1, 9.5)]
+
+
+def test_0003_existing_products_get_alert_sent_false(alembic_cfg, engine):
+    command.upgrade(alembic_cfg, "0002")
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO users (id, email, password) VALUES (1, 'a@example.com', 'x')"))
+        conn.execute(
+            text("INSERT INTO products (id, name, url, target_price, user_id) VALUES (1, 'p', 'u', 10, 1)")
+        )
+
+    command.upgrade(alembic_cfg, "0003")
+
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT alert_sent FROM products")).scalar() in (False, 0)

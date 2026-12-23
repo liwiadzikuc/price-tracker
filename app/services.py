@@ -12,9 +12,11 @@ logger = logging.getLogger(__name__)
 def record_price(db: Session, product: Product, price: float) -> bool:
     db.add(PriceHistory(product_id=product.id, price=price))
 
-    alert_triggered = price <= product.target_price
+    below_target = price <= product.target_price
+    alert_triggered = below_target and not product.alert_sent
     if alert_triggered:
         db.add(PriceAlert(product_id=product.id, price=price))
+    product.alert_sent = below_target
 
     db.commit()
 
