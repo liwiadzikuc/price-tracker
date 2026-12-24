@@ -25,10 +25,15 @@ class AuthService:
         self.clock = clock
 
     def register(self, email: str, password: str) -> RegisterResult:
-        if self.users.get_by_email(email):
+        user = self.users.get_by_email(email)
+        if user and user.is_verified:
             raise RejectedError("Email already registered")
 
-        user = self.users.add(User(email=email, password=hash_password(password)))
+        if user:
+            self._ensure_can_send(user)
+            user.password = hash_password(password)
+        else:
+            user = self.users.add(User(email=email, password=hash_password(password)))
         return RegisterResult(user=user, email_sent=self._send_new_code(user))
 
     def resend_code(self, email: str) -> None:
@@ -37,16 +42,14 @@ class AuthService:
         if not user or user.is_verified:
             return
 
-        wait = verification.seconds_until_can_send(user, self.clock())
-        if wait:
-            raise RateLimitedError(f"Za dużo prób wysłania kodu. Spróbuj ponownie za {wait} s.", retry_after=wait)
-
+        self._ensure_can_send(user)
         if not self._send_new_code(user):
             raise DeliveryError("Nie udało się wysłać maila, spróbuj ponownie za chwilę.")
 
-    def verify(self, email: str, code: str) -> None:
+    def verify(self, email: str, code: str, password: str) -> None:
         user = self.users.get_by_email(email)
-        result = verification.check_code(user, code, self.clock())
+        password_ok = user is not None and verify_password(password, user.password)
+        result = verification.check_code(user, code, password_ok, self.clock())
         self.users.commit()  # zapisuje licznik prob takze przy bledzie
 
         if result is VerifyResult.EXPIRED:
@@ -63,6 +66,11 @@ class AuthService:
         if not user.is_verified:
             raise RejectedError("Account not verified")
         return user
+
+    def _ensure_can_send(self, user: User) -> None:
+        wait = verification.seconds_until_can_send(user, self.clock())
+        if wait:
+            raise RateLimitedError(f"Za dużo prób wysłania kodu. Spróbuj ponownie za {wait} s.", retry_after=wait)
 
     def _send_new_code(self, user: User) -> bool:
         """Nowy kod zapisany w bazie PRZED wysylka - mail nie moze zawierac kodu, ktorego nie ma w bazie."""

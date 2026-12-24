@@ -4,7 +4,7 @@ GENERIC = "Jeśli konto istnieje i nie jest zweryfikowane, wysłaliśmy nowy kod
 
 
 def _verify(client, code, email="jan@example.com"):
-    return client.post("/verify", json={"email": email, "code": code})
+    return client.post("/verify", json={"email": email, "code": code, "password": PASSWORD})
 
 
 def test_resend_sends_new_code_and_invalidates_old(client, register_user, sent_emails, clock):

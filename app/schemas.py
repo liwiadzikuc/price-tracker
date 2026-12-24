@@ -19,6 +19,7 @@ class UserLogin(BaseModel):
 class VerifyCode(BaseModel):
     email: str
     code: str
+    password: str
 
 class ResendCode(BaseModel):
     email: str
