@@ -73,7 +73,8 @@ def issue_code(user: User, now: datetime) -> str:
     return code
 
 
-def check_code(user: User | None, code: str, now: datetime) -> VerifyResult:
+def check_code(user: User | None, code: str, password_ok: bool, now: datetime) -> VerifyResult:
+    """password_ok: czy podane haslo pasuje do konta. Zle haslo liczy sie jak bledna proba."""
     if not user or user.is_verified or not user.verification_code:
         return VerifyResult.INVALID
 
@@ -84,7 +85,8 @@ def check_code(user: User | None, code: str, now: datetime) -> VerifyResult:
     if expires_at is None or now >= expires_at:
         return VerifyResult.EXPIRED
 
-    if not secrets.compare_digest(user.verification_code, code):
+    code_ok = secrets.compare_digest(user.verification_code, code)
+    if not (code_ok and password_ok):
         user.verification_attempts += 1
         if user.verification_attempts >= MAX_ATTEMPTS:
             return VerifyResult.TOO_MANY_ATTEMPTS

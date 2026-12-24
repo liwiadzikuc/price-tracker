@@ -175,7 +175,7 @@ def verified_user(client, register_user):
 
     def _make(email="jan@example.com", password=PASSWORD):
         code = register_user(email, password)
-        assert client.post("/verify", json={"email": email, "code": code}).status_code == 200
+        assert client.post("/verify", json={"email": email, "code": code, "password": password}).status_code == 200
         res = client.post("/login", json={"email": email, "password": password})
         assert res.status_code == 200, res.text
         return res.json()

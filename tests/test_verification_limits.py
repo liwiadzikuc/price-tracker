@@ -1,10 +1,11 @@
 from app.services.verification import MAX_ATTEMPTS, MAX_SENDS_PER_WINDOW
+from tests.conftest import PASSWORD
 
 EMAIL = "jan@example.com"
 
 
 def _verify(client, code):
-    return client.post("/verify", json={"email": EMAIL, "code": code})
+    return client.post("/verify", json={"email": EMAIL, "code": code, "password": PASSWORD})
 
 
 def _resend(client):
@@ -63,7 +64,7 @@ def test_new_code_resets_attempts(client, register_user, clock, sent_emails):
 
 def test_unknown_email_and_wrong_code_give_same_error(client, register_user):
     code = register_user(EMAIL)
-    unknown = client.post("/verify", json={"email": "nikt@example.com", "code": code})
+    unknown = client.post("/verify", json={"email": "nikt@example.com", "code": code, "password": PASSWORD})
     wrong = _verify(client, _wrong(code))
     assert unknown.json() == wrong.json()
 

@@ -28,7 +28,7 @@ def resend_code(data: ResendCode, auth: AuthService = Depends(get_auth_service))
 
 @router.post("/verify")
 def verify(data: VerifyCode, auth: AuthService = Depends(get_auth_service)):
-    auth.verify(data.email, data.code)
+    auth.verify(data.email, data.code, data.password)
     return {"message": "Konto zweryfikowane! Możesz się teraz zalogować."}
 
 

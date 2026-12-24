@@ -67,14 +67,15 @@ async function login() {
         loadProducts(); 
     } else if (data.detail === "Account not verified") {
         alert("Konto nie jest jeszcze zweryfikowane. Wpisz kod z maila albo wyślij nowy.");
-        showVerify(email);
+        showVerify(email, password);
     } else {
         alert("Błędny login lub hasło");
     }
 }
 
-function showVerify(email) {
+function showVerify(email, password = "") {
     document.getElementById("verify-email").value = email;
+    document.getElementById("verify-password").value = password;
     document.getElementById("login").style.display = "none";
     document.getElementById("verify").style.display = "block";
 }
@@ -109,7 +110,7 @@ async function register() {
         alert(data.message);
         document.getElementById("reg-email").value = "";
         document.getElementById("reg-password").value = "";
-        showVerify(email);
+        showVerify(email, password);
     } else {
         alert("Błąd rejestracji: " + data.detail);
     }
@@ -118,11 +119,12 @@ async function register() {
 async function verifyCode() {
     const email = document.getElementById("verify-email").value;
     const code = document.getElementById("verify-code").value;
+    const password = document.getElementById("verify-password").value;
 
     const res = await fetch(`${API}/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code })
+        body: JSON.stringify({ email, code, password })
     });
 
     const data = await res.json();
@@ -131,6 +133,7 @@ async function verifyCode() {
         alert("Konto aktywowane! Możesz się zalogować.");
         document.getElementById("verify-email").value = "";
         document.getElementById("verify-code").value = "";
+        document.getElementById("verify-password").value = "";
         //document.getElementById("verify").style.display = "none";
         document.getElementById("not-logged-in").style.display = "block";
         document.getElementById("verify").style.display = "none";
@@ -179,6 +182,7 @@ function logout() {
     document.getElementById("reg-password").value = "";
     document.getElementById("verify-email").value = "";
     document.getElementById("verify-code").value = "";
+    document.getElementById("verify-password").value = "";
 
     updateUI();
 }
