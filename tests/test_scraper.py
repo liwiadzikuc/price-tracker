@@ -5,33 +5,7 @@ import pytest
 import app.integrations.scraper.pipeline as scraper
 
 
-# ---------- extract_price_regex_heuristic ----------
-
-@pytest.mark.parametrize(
-    "html, expected",
-    [
-        ('<span class="price">199,99 zł</span>', 199.99),
-        ("<span>Cena: 19.99 PLN</span>", 19.99),
-        ('<div class="final-price">5,00 EUR</div>', 5.0),
-        ("<p>Wersja 1.20</p>", None),  # brak slowa kluczowego / waluty w poblizu
-        ("brak ceny", None),
-        ("", None),
-        (None, None),
-    ],
-)
-def test_regex_heuristic(html, expected):
-    assert scraper.extract_price_regex_heuristic(html) == expected
-
-
-@pytest.mark.xfail(strict=True, reason="BUG: separator tysiecy '1 299,00' -> parser zwraca 299.0")
-def test_regex_heuristic_thousands_separator():
-    assert scraper.extract_price_regex_heuristic('<div class="cena">1 299,00 zł</div>') == 1299.0
-
-
-@pytest.mark.xfail(strict=True, reason="BUG: bierze pierwsza liczbe x.xx w HTML, nawet z CSS")
-def test_regex_heuristic_ignores_numbers_in_css():
-    html = '<style>.a{opacity:0.50}</style><span class="price">49,99 zł</span>'
-    assert scraper.extract_price_regex_heuristic(html) == 49.99
+# Wyciaganie ceny z HTML (dane strukturalne, heurystyka, parse_price) testuje tests/test_price_parsing.py
 
 
 # ---------- extract_price_fragments ----------
@@ -82,7 +56,6 @@ def test_ai_skipped_for_empty_fragment(monkeypatch):
     assert calls == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: regex na odpowiedz AI wymaga 2-4 cyfr przed kropka")
 def test_ai_parses_single_digit_price(monkeypatch):
     _fake_openai(monkeypatch, "9.99")
     assert scraper.scrape_price_ai("<span class='price'>9,99</span>") == 9.99
@@ -125,6 +98,12 @@ def pipeline(monkeypatch):
 def test_pipeline_regex_hit_skips_ai_and_selenium(pipeline):
     pipeline.html = '<span class="price">49,99 zł</span>'
     assert scraper.scrape_price("https://x") == 49.99
+    assert pipeline.called == ["html"]
+
+
+def test_pipeline_structured_data_skips_ai_and_selenium(pipeline):
+    pipeline.html = '<meta property="product:price:amount" content="1299.00"><p>bez ceny w tekscie</p>'
+    assert scraper.scrape_price("https://x") == 1299.0
     assert pipeline.called == ["html"]
 
 
