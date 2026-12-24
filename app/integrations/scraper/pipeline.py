@@ -1,30 +1,15 @@
-import re
 import asyncio
 import httpx
 from openai import OpenAI
 import random
 from app.integrations.scraper.browser import scrape_price_selenium
+from app.integrations.scraper.parsing import PRICE_KEYWORDS, extract_price, parse_price
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:124.0) Gecko/20100101 Firefox/124.0",
 ]
-def extract_price_regex_heuristic(html: str) -> float | None:
-    if not html:
-        return None
-    match = re.search(r'\d{1,4}[.,]\d{2}', html)
-    if match:
-        span_start, span_end = match.span()
-        context = html[max(0, span_start - 50): min(len(html), span_end + 50)].lower()
-        
-        if any(keyword in context for keyword in PRICE_KEYWORDS) or \
-           ('pln' in context or 'zł' in context or 'eur' in context or 'usd' in context):
-            return float(match.group(0).replace(",", "."))
-        
-        
-    return None
-
 async def scrape_raw_html(url: str) -> str | None:
     headers = {
         "User-Agent": random.choice(USER_AGENTS) 
@@ -38,29 +23,6 @@ async def scrape_raw_html(url: str) -> str | None:
     except Exception as e:
         print("HTTPX ERROR:", e)
         return None
-
-PRICE_KEYWORDS = [
-    "price",
-    "final-price",
-    "sale",
-    "sale-price",
-    "discount",
-    "discounted",
-    "deal",
-    "promo",
-    "promotion",
-    "old-price",
-    "regular-price",
-    "retail",
-    "current-price",
-    "low-price",
-    "best-price",
-    "value",
-    "amount",
-    "cost",
-    "cena",
-    "promocja",
-]
 
 def extract_price_fragments(html: str) -> str:
     if not html:
@@ -96,13 +58,7 @@ def scrape_price_ai(fragment: str, api_key: str | None = None) -> float | None:
             max_tokens=15
         )
 
-        content = response.choices[0].message.content
-        content = content.replace(",", ".")
-        match = re.search(r"\d{2,4}\.\d{2}", content)
-        if match:
-            return float(match.group(0))
-
-        return None
+        return parse_price(response.choices[0].message.content)
 
     except Exception as e:
         print("AI SCRAPER ERROR:", e)
@@ -111,7 +67,7 @@ def scrape_price_ai(fragment: str, api_key: str | None = None) -> float | None:
 async def scrape_price_async(url: str, api_key: str | None = None) -> float | None:
     print("\n--- AI/HEURISTIC SCRAPER START ---")
     html = await scrape_raw_html(url)
-    price_regex = extract_price_regex_heuristic(html)
+    price_regex = extract_price(html)  # dane strukturalne, potem heurystyka regex
     print("HEURISTIC REGEX RESULT:", price_regex)
     if price_regex is not None:
         print("--- HEURISTIC REGEX SUCCESS ---")

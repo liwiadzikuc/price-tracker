@@ -2,7 +2,7 @@ import undetected_chromedriver as uc
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
 import time
-import re
+from app.integrations.scraper.parsing import extract_price, parse_price
 import random
 
 USER_AGENTS = [
@@ -35,16 +35,16 @@ def scrape_price_selenium(url: str) -> float | None:
         if "eobuwie" in url:
             try:
                 final_price = driver.find_element(By.CSS_SELECTOR, "[data-test-id='final-price']").text
-                final_price = final_price.replace("zł", "").replace(",", ".").strip()
-                return float(re.findall(r"\d{2,4}\.\d{2}", final_price)[0])
+                price = parse_price(final_price)
+                if price is not None:
+                    return price
             except Exception:
                 print("Eobuwie: price selector not found")
 
         # reszta
-        full_text = driver.find_element(By.TAG_NAME, "body").text.lower()
-        match = re.search(r"\d{2,4}[.,]\d{2}", full_text)
-        if match:
-            return float(match.group(0).replace(",", "."))
+        price = extract_price(driver.page_source)  # wyrenderowany HTML: dane strukturalne + heurystyka
+        if price is not None:
+            return price
 
         print("NO PRICE FOUND")
         return None
