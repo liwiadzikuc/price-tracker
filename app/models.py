@@ -16,6 +16,7 @@ class User(Base):
     verification_window_start = Column(DateTime(timezone=True), nullable=True)
     verification_send_count = Column(Integer, nullable=False, default=0, server_default="0")
     products = relationship("Product", back_populates="owner", cascade="all, delete-orphan")
+    sessions = relationship("AuthSession", back_populates="user", cascade="all, delete-orphan")
 
 class Product(Base):
     __tablename__ = "products"
@@ -46,3 +47,14 @@ class PriceAlert(Base):
     price=Column(Float, nullable=False)
     created_at=Column(DateTime(timezone=True), server_default=func.now())
     product=relationship("Product", back_populates="alerts")
+
+
+class AuthSession(Base):
+    """Sesja po zalogowaniu. W bazie tylko hash tokenu - wyciek bazy nie daje gotowych tokenow."""
+    __tablename__ = "auth_sessions"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    user = relationship("User", back_populates="sessions")

@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, jobs, products
+from app.api import auth, products
 from app.api.errors import register_error_handlers
 from app.core.config import get_settings
 from app.jobs.scheduler import create_scheduler
@@ -38,7 +38,6 @@ app.add_middleware(
 register_error_handlers(app)
 app.include_router(auth.router)
 app.include_router(products.router)
-app.include_router(jobs.router)
 
 
 @app.get("/")

@@ -169,16 +169,27 @@ def register_user(client, sent_emails):
     return _register
 
 
+def auth(user: dict) -> dict:
+    """Naglowek Authorization dla uzytkownika zwroconego przez verified_user."""
+    return {"Authorization": f"Bearer {user['access_token']}"}
+
+
 @pytest.fixture
 def verified_user(client, register_user):
-    """Zarejestrowany i zweryfikowany uzytkownik, zwraca dict z /login."""
+    """Zarejestrowany, zweryfikowany i ZALOGOWANY uzytkownik; zwraca dict z /login.
+
+    Token trafia do domyslnych naglowkow klienta - kolejne zapytania ida jako ten uzytkownik
+    (ostatni zalogowany). Zeby wyslac zapytanie jako ktos inny: headers=auth(inny_user).
+    """
 
     def _make(email="jan@example.com", password=PASSWORD):
         code = register_user(email, password)
         assert client.post("/verify", json={"email": email, "code": code, "password": password}).status_code == 200
         res = client.post("/login", json={"email": email, "password": password})
         assert res.status_code == 200, res.text
-        return res.json()
+        user = res.json()
+        client.headers.update(auth(user))
+        return user
 
     return _make
 
@@ -193,8 +204,15 @@ def product(client, verified_user):
             "name": "Buty",
             "url": "https://example.com/buty",
             "target_price": 100.0,
-            "user_id": user["user_id"],
         },
     )
     assert res.status_code == 200, res.text
     return {"user": user, **res.json()}
+
+
+@pytest.fixture
+def run_scheduler(db_sessionmaker, mailer, fake_scraper):
+    """Jeden przebieg schedulera - dokladnie ten job, ktory co godzine uruchamia APScheduler."""
+    from app.jobs.scheduler import run_price_check
+
+    return lambda: run_price_check(db_sessionmaker, mailer=mailer, scraper=fake_scraper)

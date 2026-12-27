@@ -45,7 +45,8 @@ def test_check_price_when_scraper_fails(client, product, fake_scraper, db):
     assert db.query(PriceHistory).count() == 0
 
 
-def test_check_price_missing_product(client, fake_scraper):
+def test_check_price_missing_product(client, verified_user, fake_scraper):
+    verified_user()
     assert client.get("/products/999/check-price").status_code == 404
     assert fake_scraper.calls == []
 
@@ -65,45 +66,44 @@ def test_history_and_alerts_endpoints(client, product, fake_scraper):
 
 # ---------- scheduler ----------
 
-def test_scheduler_saves_history_for_every_product(client, product, fake_scraper, db):
+def test_scheduler_saves_history_for_every_product(client, run_scheduler, product, fake_scraper, db):
     fake_scraper.price = 150.0
 
-    res = client.get("/run-scheduler-once")
+    run_scheduler()
 
-    assert res.status_code == 200
     assert db.query(PriceHistory).count() == 1
 
 
-def test_scheduler_skips_product_when_scraper_fails(client, product, fake_scraper, db):
+def test_scheduler_skips_product_when_scraper_fails(client, run_scheduler, product, fake_scraper, db):
     fake_scraper.price = None
-    client.get("/run-scheduler-once")
+    run_scheduler()
     assert db.query(PriceHistory).count() == 0
 
 
-def test_scheduler_sends_alert_when_price_below_target(client, product, fake_scraper, sent_emails, db):
+def test_scheduler_sends_alert_when_price_below_target(client, run_scheduler, product, fake_scraper, sent_emails, db):
     fake_scraper.price = 50.0
 
-    client.get("/run-scheduler-once")
+    run_scheduler()
 
     assert len(sent_emails["alerts"]) == 1
     assert sent_emails["alerts"][0]["email"] == "jan@example.com"
     assert db.query(PriceAlert).count() == 1
 
 
-def _add_product(client, user_id, name, target_price):
+def _add_product(client, name, target_price):
     res = client.post(
         "/products",
-        json={"name": name, "url": f"https://example.com/{name}", "target_price": target_price, "user_id": user_id},
+        json={"name": name, "url": f"https://example.com/{name}", "target_price": target_price},
     )
     assert res.status_code == 200, res.text
     return res.json()
 
 
-def test_scheduler_persists_alert_for_last_product(client, product, fake_scraper, sent_emails, db):
-    last = _add_product(client, product["user"]["user_id"], "Kurtka", 95.0)
+def test_scheduler_persists_alert_for_last_product(client, run_scheduler, product, fake_scraper, sent_emails, db):
+    last = _add_product(client, "Kurtka", 95.0)
     fake_scraper.price = 90.0
 
-    client.get("/run-scheduler-once")
+    run_scheduler()
 
     alerts = {a.product_id for a in db.query(PriceAlert).all()}
     assert alerts == {product["id"], last["id"]}
@@ -111,8 +111,8 @@ def test_scheduler_persists_alert_for_last_product(client, product, fake_scraper
     assert len(sent_emails["alerts"]) == 2
 
 
-def test_scheduler_error_in_one_product_does_not_break_others(client, product, fake_scraper, db):
-    second = _add_product(client, product["user"]["user_id"], "Kurtka", 50.0)
+def test_scheduler_error_in_one_product_does_not_break_others(client, run_scheduler, product, fake_scraper, db):
+    second = _add_product(client, "Kurtka", 50.0)
 
     def flaky_scrape(url):
         if url.endswith("/buty"):
@@ -121,7 +121,7 @@ def test_scheduler_error_in_one_product_does_not_break_others(client, product, f
 
     fake_scraper.handler = flaky_scrape
 
-    assert client.get("/run-scheduler-once").status_code == 200
+    run_scheduler()
 
     history = db.query(PriceHistory).all()
     assert [(h.product_id, h.price) for h in history] == [(second["id"], 70.0)]
@@ -160,11 +160,11 @@ def test_price_equal_to_target_does_not_reset_alert(client, product, fake_scrape
     assert len(sent_emails["alerts"]) == 1
 
 
-def test_scheduler_does_not_repeat_alert_every_run(client, product, fake_scraper, sent_emails, db):
+def test_scheduler_does_not_repeat_alert_every_run(client, run_scheduler, product, fake_scraper, sent_emails, db):
     fake_scraper.price = 50.0
 
     for _ in range(3):
-        client.get("/run-scheduler-once")
+        run_scheduler()
 
     assert len(sent_emails["alerts"]) == 1
     assert db.query(PriceAlert).count() == 1

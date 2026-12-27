@@ -30,7 +30,8 @@ class ProductBase(BaseModel):
     target_price: float
 
 class ProductCreate(ProductBase):
-    user_id: int
+    # wlasciciel pochodzi z tokenu sesji; ewentualne "user_id" w tresci zadania jest ignorowane
+    pass
 
 class ProductRead(ProductBase):
     id: int

@@ -1,9 +1,17 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.services.errors import DeliveryError, NotFoundError, RateLimitedError, RejectedError, ServiceError
+from app.services.errors import (
+    DeliveryError,
+    NotFoundError,
+    RateLimitedError,
+    RejectedError,
+    ServiceError,
+    UnauthorizedError,
+)
 
 STATUS_CODES: dict[type[ServiceError], int] = {
+    UnauthorizedError: 401,
     NotFoundError: 404,
     RejectedError: 400,
     RateLimitedError: 429,
@@ -13,7 +21,11 @@ STATUS_CODES: dict[type[ServiceError], int] = {
 
 async def handle_service_error(request: Request, exc: ServiceError) -> JSONResponse:
     status_code = next((code for cls, code in STATUS_CODES.items() if isinstance(exc, cls)), 500)
-    headers = {"Retry-After": str(exc.retry_after)} if isinstance(exc, RateLimitedError) else None
+    headers = None
+    if isinstance(exc, RateLimitedError):
+        headers = {"Retry-After": str(exc.retry_after)}
+    elif isinstance(exc, UnauthorizedError):
+        headers = {"WWW-Authenticate": "Bearer"}
     return JSONResponse(status_code=status_code, content={"detail": exc.message}, headers=headers)
 
 
