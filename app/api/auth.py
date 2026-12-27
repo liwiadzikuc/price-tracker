@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.deps import get_auth_service
+from app.api.deps import get_auth_service, get_bearer_token
 from app.schemas import ResendCode, UserCreate, UserLogin, VerifyCode
 from app.services.auth import AuthService
 
@@ -34,5 +34,16 @@ def verify(data: VerifyCode, auth: AuthService = Depends(get_auth_service)):
 
 @router.post("/login")
 def login(data: UserLogin, auth: AuthService = Depends(get_auth_service)):
-    user = auth.login(data.email, data.password)
-    return {"user_id": user.id, "email": user.email}
+    result = auth.login(data.email, data.password)
+    return {
+        "access_token": result.access_token,
+        "token_type": "bearer",
+        "user_id": result.user.id,
+        "email": result.user.email,
+    }
+
+
+@router.post("/logout")
+def logout(token: str | None = Depends(get_bearer_token), auth: AuthService = Depends(get_auth_service)):
+    auth.logout(token)
+    return {"message": "Wylogowano."}

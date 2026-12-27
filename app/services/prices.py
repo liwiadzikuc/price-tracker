@@ -35,8 +35,8 @@ class PriceService:
         self.mailer = mailer
         self.scraper = scraper
 
-    async def check_product(self, product_id: int) -> PriceCheck:
-        product = self.products.get(product_id)
+    async def check_product(self, owner_id: int, product_id: int) -> PriceCheck:
+        product = self.products.get_owned(product_id, owner_id)
         if product is None:
             raise NotFoundError("Product not found")
 

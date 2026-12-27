@@ -1,15 +1,18 @@
 from dataclasses import dataclass
+from datetime import timedelta, timezone
 
 from app.core.clock import Clock
-from app.core.security import hash_password, verify_password
+from app.core.security import hash_password, hash_token, new_session_token, verify_password
 from app.integrations.mailer import EmailSender
-from app.models import User
+from app.models import AuthSession, User
+from app.repositories.sessions import SessionRepository
 from app.repositories.users import UserRepository
 from app.services import verification
-from app.services.errors import DeliveryError, RateLimitedError, RejectedError
+from app.services.errors import DeliveryError, RateLimitedError, RejectedError, UnauthorizedError
 from app.services.verification import VerifyResult
 
 INVALID_CREDENTIALS = "Invalid email or password"
+SESSION_TTL = timedelta(days=7)
 
 
 @dataclass
@@ -18,9 +21,16 @@ class RegisterResult:
     email_sent: bool
 
 
+@dataclass
+class LoginResult:
+    user: User
+    access_token: str
+
+
 class AuthService:
-    def __init__(self, users: UserRepository, mailer: EmailSender, clock: Clock):
+    def __init__(self, users: UserRepository, sessions: SessionRepository, mailer: EmailSender, clock: Clock):
         self.users = users
+        self.sessions = sessions
         self.mailer = mailer
         self.clock = clock
 
@@ -59,13 +69,42 @@ class AuthService:
         if result is not VerifyResult.OK:
             raise RejectedError("Invalid code or email")
 
-    def login(self, email: str, password: str) -> User:
+    def login(self, email: str, password: str) -> LoginResult:
         user = self.users.get_by_email(email)
         if not user or not verify_password(password, user.password):
             raise RejectedError(INVALID_CREDENTIALS)
         if not user.is_verified:
             raise RejectedError("Account not verified")
-        return user
+
+        token = new_session_token()
+        self.sessions.add(
+            AuthSession(user_id=user.id, token_hash=hash_token(token), expires_at=self.clock() + SESSION_TTL)
+        )
+        self.sessions.commit()
+        return LoginResult(user=user, access_token=token)
+
+    def authenticate(self, token: str) -> User:
+        """Uzytkownik zalogowany tym tokenem. Brak/zly/wygasly token -> UnauthorizedError."""
+        session = self.sessions.get_by_token_hash(hash_token(token)) if token else None
+        if session is None:
+            raise UnauthorizedError("Not authenticated")
+
+        expires_at = session.expires_at
+        if expires_at.tzinfo is None:  # SQLite (testy) zwraca daty bez strefy
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if self.clock() >= expires_at:
+            self.sessions.delete(session)
+            self.sessions.commit()
+            raise UnauthorizedError("Session expired")
+
+        return session.user
+
+    def logout(self, token: str | None) -> None:
+        """Usuwa sesje. Brak albo nieznany token to nie blad - wylogowanie jest idempotentne."""
+        session = self.sessions.get_by_token_hash(hash_token(token)) if token else None
+        if session is not None:
+            self.sessions.delete(session)
+            self.sessions.commit()
 
     def _ensure_can_send(self, user: User) -> None:
         wait = verification.seconds_until_can_send(user, self.clock())

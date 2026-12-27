@@ -23,3 +23,7 @@ class ProductRepository(Repository):
     def refresh(self, product: Product) -> Product:
         self.db.refresh(product)
         return product
+
+    def get_owned(self, product_id: int, owner_id: int) -> Product | None:
+        """Produkt tylko jesli nalezy do owner_id - cudzy wyglada tak samo jak nieistniejacy."""
+        return self.db.query(Product).filter(Product.id == product_id, Product.user_id == owner_id).first()

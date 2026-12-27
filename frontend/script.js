@@ -1,8 +1,10 @@
 const API = "http://localhost:8000";
+const TOKEN_KEY = "token";
 
 document.addEventListener("DOMContentLoaded", () => {
+    localStorage.removeItem("user_id"); // pozostalosc po starej wersji (logowanie bez tokenu)
     updateUI();
-    loadProducts();
+    if (isLoggedIn()) loadProducts();
 
     document.getElementById("productForm").addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -32,19 +34,47 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
 });
-function updateUI() {
-    const user_id = localStorage.getItem("user_id");
 
-    if (user_id) {
+// ---------- sesja ----------
+
+function isLoggedIn() {
+    return Boolean(localStorage.getItem(TOKEN_KEY));
+}
+
+function clearSession() {
+    localStorage.removeItem(TOKEN_KEY);
+}
+
+/**
+ * fetch do API z tokenem sesji. Przy 401 (brak/wygasly token) wylogowuje i zwraca null.
+ */
+async function authFetch(path, options = {}) {
+    const headers = { ...(options.headers || {}), Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY)}` };
+    if (options.body) headers["Content-Type"] = "application/json";
+
+    const res = await fetch(`${API}${path}`, { ...options, headers });
+    if (res.status === 401) {
+        clearSession();
+        updateUI();
+        alert("Sesja wygasła. Zaloguj się ponownie.");
+        return null;
+    }
+    return res;
+}
+
+function updateUI() {
+    if (isLoggedIn()) {
         document.getElementById("logged-in").style.display = "block";
         document.getElementById("not-logged-in").style.display = "none";
-         document.getElementById("verify").style.display = "none";
+        document.getElementById("verify").style.display = "none";
     } else {
         document.getElementById("logged-in").style.display = "none";
-         document.getElementById("verify").style.display = "none";
+        document.getElementById("verify").style.display = "none";
         document.getElementById("not-logged-in").style.display = "block";
     }
 }
+
+// ---------- konto ----------
 
 async function login() {
     const email = document.getElementById("login-email").value;
@@ -59,12 +89,12 @@ async function login() {
     const data = await res.json();
 
     if (res.ok) {
-        localStorage.setItem("user_id", data.user_id);
+        localStorage.setItem(TOKEN_KEY, data.access_token);
         alert("Zalogowano!");
         document.getElementById("login-email").value = "";
         document.getElementById("login-password").value = "";
         updateUI();
-        loadProducts(); 
+        loadProducts();
     } else if (data.detail === "Account not verified") {
         alert("Konto nie jest jeszcze zweryfikowane. Wpisz kod z maila albo wyślij nowy.");
         showVerify(email, password);
@@ -134,7 +164,6 @@ async function verifyCode() {
         document.getElementById("verify-email").value = "";
         document.getElementById("verify-code").value = "";
         document.getElementById("verify-password").value = "";
-        //document.getElementById("verify").style.display = "none";
         document.getElementById("not-logged-in").style.display = "block";
         document.getElementById("verify").style.display = "none";
     } else {
@@ -142,39 +171,15 @@ async function verifyCode() {
     }
 }
 
-async function loadProducts() {
-    const user_id = localStorage.getItem("user_id");
-    if (!user_id) {
-        alert("Najpierw się zaloguj!");
-        return;
+async function logout() {
+    if (isLoggedIn()) {
+        // token przestaje dzialac takze po stronie serwera; blad sieci nie blokuje wylogowania lokalnie
+        await fetch(`${API}/logout`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY)}` }
+        }).catch(() => {});
     }
-    const res = await fetch(`${API}/products/${user_id}`);
-    const products = await res.json();
-
-    const table = document.getElementById("productsTable");
-    table.innerHTML = "";
-
-    products.forEach(p => {
-        const row = document.createElement("tr");
-
-        row.innerHTML = `
-            <td>${p.id}</td>
-            <td>${p.name}</td>
-            <td>${p.target_price}</td>
-            <td><a href="${p.url}" target="_blank">link</a></td>
-            <td>
-                <button onclick="checkPrice(${p.id})">Sprawdź cenę</button>
-                <button onclick="showHistory(${p.id})">Historia</button>
-                <button onclick="showEditModal(${p.id}, '${p.name}', '${p.url}', ${p.target_price})">Edytuj</button> 
-                <button onclick="deleteProduct(${p.id})">Usuń</button>
-            </td>
-        `;
-
-        table.appendChild(row);
-    });
-}
-function logout() {
-    localStorage.removeItem("user_id");
+    clearSession();
     alert("Wylogowano!");
     document.getElementById("login-email").value = "";
     document.getElementById("login-password").value = "";
@@ -183,25 +188,86 @@ function logout() {
     document.getElementById("verify-email").value = "";
     document.getElementById("verify-code").value = "";
     document.getElementById("verify-password").value = "";
+    document.getElementById("productsTable").replaceChildren();
 
     updateUI();
+}
+
+// ---------- produkty ----------
+
+/** Tylko adresy http(s) - "javascript:..." w linku wykonalby kod po kliknieciu. */
+function safeUrl(url) {
+    try {
+        const parsed = new URL(url);
+        return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
+    } catch {
+        return null;
+    }
+}
+
+function cell(text) {
+    const td = document.createElement("td");
+    td.textContent = text; // textContent, nie innerHTML - nazwa produktu nie moze wstrzyknac HTML/JS
+    return td;
+}
+
+function button(label, onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    return b;
+}
+
+async function loadProducts() {
+    const res = await authFetch("/products");
+    if (!res) return;
+    const products = await res.json();
+
+    const table = document.getElementById("productsTable");
+    table.replaceChildren();
+
+    products.forEach(p => {
+        const row = document.createElement("tr");
+        row.append(cell(p.id), cell(p.name), cell(p.target_price));
+
+        const linkCell = document.createElement("td");
+        const href = safeUrl(p.url);
+        if (href) {
+            const a = document.createElement("a");
+            a.href = href;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "link";
+            linkCell.append(a);
+        } else {
+            linkCell.textContent = "niepoprawny adres";
+        }
+        row.append(linkCell);
+
+        const actions = document.createElement("td");
+        actions.append(
+            button("Sprawdź cenę", () => checkPrice(p.id)),
+            button("Historia", () => showHistory(p.id)),
+            button("Edytuj", () => showEditModal(p.id, p.name, p.url, p.target_price)),
+            button("Usuń", () => deleteProduct(p.id)),
+        );
+        row.append(actions);
+
+        table.appendChild(row);
+    });
 }
 
 async function addProduct() {
     const name = document.getElementById("name").value;
     const url = document.getElementById("url").value;
     const target_price = parseFloat(document.getElementById("target_price").value);
-    const user_id = parseInt(localStorage.getItem("user_id"));
-    if (!user_id) {
-    alert("Najpierw się zaloguj!");
-    return;
-    }
 
-    const res = await fetch(`${API}/products`, {
+    const res = await authFetch("/products", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, url, target_price, user_id })
+        body: JSON.stringify({ name, url, target_price })
     });
+    if (!res) return;
 
     if (res.ok) {
         alert("Dodano produkt!");
@@ -214,7 +280,8 @@ async function addProduct() {
 async function checkPrice(id) {
     alert("Sprawdzanie ceny... to może potrwać kilka sekund.");
 
-    const res = await fetch(`${API}/products/${id}/check-price`);
+    const res = await authFetch(`/products/${id}/check-price`);
+    if (!res) return;
 
     if (res.ok) {
         const data = await res.json();
@@ -229,12 +296,13 @@ async function showHistory(id) {
     const list = document.getElementById("history");
 
     section.classList.remove("hidden");
-    list.innerHTML = "Ładowanie...";
+    list.textContent = "Ładowanie...";
 
-    const res = await fetch(`${API}/products/${id}/history`);
+    const res = await authFetch(`/products/${id}/history`);
+    if (!res) return;
     const history = await res.json();
 
-    list.innerHTML = "";
+    list.replaceChildren();
 
     history.forEach(h => {
         const li = document.createElement("li");
@@ -242,18 +310,18 @@ async function showHistory(id) {
         list.appendChild(li);
     });
 }
+
 async function deleteProduct(id) {
     if (!confirm("Czy na pewno chcesz usunąć ten produkt i całą jego historię cen?")) {
         return;
     }
 
-    const res = await fetch(`${API}/products/${id}`, {
-        method: "DELETE"
-    });
+    const res = await authFetch(`/products/${id}`, { method: "DELETE" });
+    if (!res) return;
 
     if (res.ok) {
         alert("Produkt usunięty pomyślnie!");
-        loadProducts(); 
+        loadProducts();
     } else {
         alert("Błąd przy usuwaniu produktu.");
     }
@@ -278,18 +346,17 @@ async function editProduct() {
     const url = document.getElementById("edit-url").value;
     const target_price = parseFloat(document.getElementById("edit-target_price").value);
 
-    const res = await fetch(`${API}/products/${id}`, {
+    const res = await authFetch(`/products/${id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, url, target_price })
     });
+    if (!res) return;
 
     if (res.ok) {
         alert("Produkt zaktualizowany!");
         closeEditModal();
-        loadProducts(); 
+        loadProducts();
     } else {
         alert("Błąd przy aktualizacji produktu.");
     }
 }
-

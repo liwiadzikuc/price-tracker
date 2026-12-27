@@ -1,4 +1,5 @@
 from app.models import PriceAlert, PriceHistory, Product
+from tests.conftest import auth
 
 
 def test_add_product(client, product):
@@ -8,29 +9,20 @@ def test_add_product(client, product):
     assert "id" in product and "created_at" in product
 
 
-def test_add_product_for_unknown_user_returns_404(client):
-    res = client.post(
-        "/products",
-        json={"name": "X", "url": "https://example.com", "target_price": 1, "user_id": 999},
-    )
-    assert res.status_code == 404
+def test_list_products_only_own(client, verified_user, product):
+    verified_user("ola@example.com")  # od teraz klient dziala jako Ola
+    client.post("/products", json={"name": "Kurtka", "url": "https://example.com/k", "target_price": 50})
+
+    jan = client.get("/products", headers=auth(product["user"]))
+    ola = client.get("/products")
+
+    assert [p["name"] for p in jan.json()] == ["Buty"]
+    assert [p["name"] for p in ola.json()] == ["Kurtka"]
 
 
-def test_list_products_only_for_given_user(client, verified_user, product):
-    other = verified_user("ola@example.com")
-    client.post(
-        "/products",
-        json={"name": "Kurtka", "url": "https://example.com/k", "target_price": 50, "user_id": other["user_id"]},
-    )
-
-    res = client.get(f"/products/{product['user']['user_id']}")
-
-    assert res.status_code == 200
-    assert [p["name"] for p in res.json()] == ["Buty"]
-
-
-def test_list_products_empty(client):
-    res = client.get("/products/12345")
+def test_list_products_empty(client, verified_user):
+    verified_user()
+    res = client.get("/products")
     assert res.status_code == 200
     assert res.json() == []
 
@@ -44,7 +36,8 @@ def test_update_product_partial(client, product):
     assert body["name"] == "Buty"  # pola spoza zadania bez zmian
 
 
-def test_update_missing_product_returns_404(client):
+def test_update_missing_product_returns_404(client, verified_user):
+    verified_user()
     assert client.put("/products/999", json={"name": "x"}).status_code == 404
 
 
@@ -52,10 +45,11 @@ def test_delete_product(client, product):
     res = client.delete(f"/products/{product['id']}")
 
     assert res.status_code == 200
-    assert client.get(f"/products/{product['user']['user_id']}").json() == []
+    assert client.get("/products").json() == []
 
 
-def test_delete_missing_product_returns_404(client):
+def test_delete_missing_product_returns_404(client, verified_user):
+    verified_user()
     assert client.delete("/products/999").status_code == 404
 
 

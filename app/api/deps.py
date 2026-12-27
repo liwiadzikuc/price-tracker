@@ -1,4 +1,5 @@
 from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.clock import Clock, utcnow
@@ -8,8 +9,10 @@ from app.integrations.mailer import EmailSender, SmtpEmailSender
 from app.integrations.scraper import DefaultPriceScraper, PriceScraper
 from app.repositories.prices import PriceRepository
 from app.repositories.products import ProductRepository
+from app.repositories.sessions import SessionRepository
 from app.repositories.users import UserRepository
 from app.services.auth import AuthService
+from app.services.errors import UnauthorizedError
 from app.services.prices import PriceService
 from app.services.products import ProductService
 
@@ -47,11 +50,11 @@ def get_auth_service(
     mailer: EmailSender = Depends(get_mailer),
     clock: Clock = Depends(get_clock),
 ) -> AuthService:
-    return AuthService(users=UserRepository(db), mailer=mailer, clock=clock)
+    return AuthService(users=UserRepository(db), sessions=SessionRepository(db), mailer=mailer, clock=clock)
 
 
 def get_product_service(db: Session = Depends(get_db)) -> ProductService:
-    return ProductService(products=ProductRepository(db), users=UserRepository(db), prices=PriceRepository(db))
+    return ProductService(products=ProductRepository(db), prices=PriceRepository(db))
 
 
 def get_price_service(
@@ -60,3 +63,24 @@ def get_price_service(
     scraper: PriceScraper = Depends(get_scraper),
 ) -> PriceService:
     return build_price_service(db, mailer, scraper)
+
+
+# ---------- zalogowany uzytkownik ----------
+
+# auto_error=False: brak naglowka obslugujemy sami, zeby odpowiedz 401 miala ten sam format co inne bledy
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_bearer_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)) -> str | None:
+    return credentials.credentials if credentials else None
+
+
+def get_current_user(
+    token: str | None = Depends(get_bearer_token),
+    auth: AuthService = Depends(get_auth_service),
+):
+    """Uzytkownik z naglowka Authorization: Bearer <token>. Bez waznego tokenu -> 401."""
+    if not token:
+        raise UnauthorizedError("Not authenticated")
+    return auth.authenticate(token)
+

@@ -20,3 +20,7 @@ class RateLimitedError(ServiceError):
 
 class DeliveryError(ServiceError):
     """Nie udalo sie dostarczyc wiadomosci (np. maila)."""
+
+
+class UnauthorizedError(ServiceError):
+    """Brak, zly albo wygasly token sesji."""
