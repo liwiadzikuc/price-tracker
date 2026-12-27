@@ -1,3 +1,6 @@
+import asyncio
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -31,34 +34,34 @@ def test_fragments_empty():
 def _fake_openai(monkeypatch, answer):
     calls = []
 
-    class FakeOpenAI:
+    class FakeAsyncOpenAI:
         def __init__(self, *a, **kw):
             self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
-        def _create(self, **kwargs):
+        async def _create(self, **kwargs):
             calls.append(kwargs)
             msg = SimpleNamespace(content=answer)
             return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
 
-    monkeypatch.setattr(scraper, "OpenAI", FakeOpenAI)
+    monkeypatch.setattr(scraper, "AsyncOpenAI", FakeAsyncOpenAI)
     return calls
 
 
 @pytest.mark.parametrize("answer, expected", [("199.99", 199.99), ("1299,00", 1299.0), ("brak", None)])
 def test_ai_parses_model_answer(monkeypatch, answer, expected):
     _fake_openai(monkeypatch, answer)
-    assert scraper.scrape_price_ai("<span class='price'>...</span>") == expected
+    assert asyncio.run(scraper.scrape_price_ai("<span class='price'>...</span>")) == expected
 
 
 def test_ai_skipped_for_empty_fragment(monkeypatch):
     calls = _fake_openai(monkeypatch, "10.00")
-    assert scraper.scrape_price_ai("") is None
+    assert asyncio.run(scraper.scrape_price_ai("")) is None
     assert calls == []
 
 
 def test_ai_parses_single_digit_price(monkeypatch):
     _fake_openai(monkeypatch, "9.99")
-    assert scraper.scrape_price_ai("<span class='price'>9,99</span>") == 9.99
+    assert asyncio.run(scraper.scrape_price_ai("<span class='price'>9,99</span>")) == 9.99
 
 
 def test_ai_returns_none_on_api_error(monkeypatch):
@@ -66,8 +69,8 @@ def test_ai_returns_none_on_api_error(monkeypatch):
         def __init__(self, *a, **kw):
             raise RuntimeError("brak sieci")
 
-    monkeypatch.setattr(scraper, "OpenAI", Boom)
-    assert scraper.scrape_price_ai("<span class='price'>1</span>") is None
+    monkeypatch.setattr(scraper, "AsyncOpenAI", Boom)
+    assert asyncio.run(scraper.scrape_price_ai("<span class='price'>1</span>")) is None
 
 
 # ---------- scrape_price_async: kolejnosc fallbackow ----------
@@ -75,18 +78,20 @@ def test_ai_returns_none_on_api_error(monkeypatch):
 @pytest.fixture
 def pipeline(monkeypatch):
     """Podmienia wszystkie zrodla; kazde zwraca to, co ustawimy w state."""
-    state = SimpleNamespace(html=None, ai=None, selenium=None, called=[])
+    state = SimpleNamespace(html=None, ai=None, selenium=None, called=[], selenium_kwargs=None, selenium_thread=None)
 
     async def fake_html(url):
         state.called.append("html")
         return state.html
 
-    def fake_ai(fragment, api_key=None):
+    async def fake_ai(fragment, api_key=None):
         state.called.append("ai")
         return state.ai
 
-    def fake_selenium(url):
+    def fake_selenium(url, **kwargs):
         state.called.append("selenium")
+        state.selenium_kwargs = kwargs
+        state.selenium_thread = threading.get_ident()
         return state.selenium
 
     monkeypatch.setattr(scraper, "scrape_raw_html", fake_html)
@@ -126,3 +131,65 @@ def test_pipeline_no_html_goes_straight_to_selenium(pipeline):
     pipeline.selenium = None
     assert scraper.scrape_price("https://x") is None
     assert pipeline.called == ["html", "selenium"]
+
+
+def test_pipeline_runs_selenium_off_the_event_loop_thread(pipeline):
+    pipeline.html = None
+    pipeline.selenium = 5.0
+
+    async def run():
+        loop_thread = threading.get_ident()
+        price = await scraper.scrape_price_async("https://x")
+        return loop_thread, price
+
+    loop_thread, price = asyncio.run(run())
+    assert price == 5.0
+    assert pipeline.selenium_thread != loop_thread
+
+
+def test_pipeline_passes_headless_and_timeout_to_selenium(pipeline):
+    pipeline.html = None
+    asyncio.run(scraper.scrape_price_async("https://x", headless=False, timeout=3.0))
+    assert pipeline.selenium_kwargs == {"headless": False, "timeout": 3.0}
+
+
+def test_slow_selenium_does_not_block_other_requests(monkeypatch, pipeline):
+    """Regresja #7: gdy przegladarka mieli strone, serwer dalej odpowiada innym zadaniom."""
+    def slow_selenium(url, **kwargs):
+        time.sleep(0.5)  # prawdziwe Selenium: kilka-kilkanascie sekund blokujacego kodu
+        return 1.0
+
+    monkeypatch.setattr(scraper, "scrape_price_selenium", slow_selenium)
+
+    async def run():
+        ticks = 0
+
+        async def heartbeat():  # symuluje inne requesty obslugiwane w tym czasie
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.02)
+                ticks += 1
+
+        beat = asyncio.create_task(heartbeat())
+        price = await scraper.scrape_price_async("https://x")
+        beat.cancel()
+        return price, ticks
+
+    price, ticks = asyncio.run(run())
+    assert price == 1.0
+    assert ticks >= 10  # gdyby petla stala, bylby co najwyzej 1
+
+
+def test_default_scraper_passes_settings_to_pipeline(monkeypatch):
+    import app.integrations.scraper as scraper_pkg
+
+    seen = {}
+
+    async def fake_pipeline(url, api_key=None, **kwargs):
+        seen.update(url=url, api_key=api_key, **kwargs)
+        return 1.0
+
+    monkeypatch.setattr(scraper_pkg, "scrape_price_async", fake_pipeline)
+    s = scraper_pkg.DefaultPriceScraper("key", headless=True, timeout=7.0)
+    assert asyncio.run(s.get_price("https://x")) == 1.0
+    assert seen == {"url": "https://x", "api_key": "key", "headless": True, "timeout": 7.0}

@@ -22,6 +22,10 @@ class Settings(BaseSettings):
 
     price_check_interval_minutes: int = 60
 
+    # przegladarka (ostatni fallback scrapera); SELENIUM_HEADLESS=false pokazuje okno - przydatne przy debugowaniu
+    selenium_headless: bool = True
+    selenium_timeout_seconds: float = 20.0
+
 
 @lru_cache
 def get_settings() -> Settings:

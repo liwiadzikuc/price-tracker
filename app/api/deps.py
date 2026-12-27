@@ -24,7 +24,12 @@ def get_mailer() -> EmailSender:
 
 
 def get_scraper() -> PriceScraper:
-    return DefaultPriceScraper(get_settings().openai_api_key)
+    settings = get_settings()
+    return DefaultPriceScraper(
+        settings.openai_api_key,
+        headless=settings.selenium_headless,
+        timeout=settings.selenium_timeout_seconds,
+    )
 
 
 def get_clock() -> Clock:
