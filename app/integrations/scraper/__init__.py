@@ -8,10 +8,12 @@ class PriceScraper(Protocol):
 
 
 class DefaultPriceScraper:
-    """Regex -> AI (OpenAI) -> przegladarka (Selenium)."""
+    """Regex -> AI (OpenAI) -> przegladarka (Selenium, domyslnie headless)."""
 
-    def __init__(self, openai_api_key: str | None):
+    def __init__(self, openai_api_key: str | None, *, headless: bool = True, timeout: float = 20.0):
         self.openai_api_key = openai_api_key
+        self.headless = headless
+        self.timeout = timeout
 
     async def get_price(self, url: str) -> float | None:
-        return await scrape_price_async(url, self.openai_api_key)
+        return await scrape_price_async(url, self.openai_api_key, headless=self.headless, timeout=self.timeout)

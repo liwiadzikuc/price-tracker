@@ -1,28 +1,52 @@
+"""Pobieranie ceny: HTML (httpx) -> dane strukturalne/heurystyka -> AI (OpenAI) -> przegladarka (Selenium).
+
+Wszystko tu jest nieblokujace dla petli zdarzen: httpx i OpenAI dzialaja async, a synchroniczne
+Selenium idzie do osobnego watku (asyncio.to_thread).
+"""
+
 import asyncio
-import httpx
-from openai import OpenAI
+import logging
 import random
+import ssl
+
+import httpx
+import truststore
+from openai import AsyncOpenAI
+
 from app.integrations.scraper.browser import scrape_price_selenium
 from app.integrations.scraper.parsing import PRICE_KEYWORDS, extract_price, parse_price
+
+logger = logging.getLogger(__name__)
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:124.0) Gecko/20100101 Firefox/124.0",
 ]
+
+HTTP_TIMEOUT = 15.0
+AI_TIMEOUT = 20.0
+
+
+def _ssl_context() -> ssl.SSLContext:
+    # certyfikaty z magazynu systemu zamiast z paczki certifi - dziala tez za antywirusem /
+    # proxy firmowym, ktore podmienia certyfikaty HTTPS swoim (na Linuksie: systemowe CA)
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 async def scrape_raw_html(url: str) -> str | None:
-    headers = {
-        "User-Agent": random.choice(USER_AGENTS) 
-    }
+    headers = {"User-Agent": random.choice(USER_AGENTS)}
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            response = await client.get(url, follow_redirects=True,headers=headers)
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, verify=_ssl_context()) as client:
+            response = await client.get(url, follow_redirects=True, headers=headers)
             if response.status_code == 200:
                 return response.text
+            logger.info("HTTP %s for %s", response.status_code, url)
             return None
     except Exception as e:
-        print("HTTPX ERROR:", e)
+        logger.warning("HTTP error for %s: %s", url, e)
         return None
+
 
 def extract_price_fragments(html: str) -> str:
     if not html:
@@ -34,62 +58,56 @@ def extract_price_fragments(html: str) -> str:
         if any(keyword in line for keyword in PRICE_KEYWORDS):
             matched.append(line.strip())
     fragment = "\n".join(matched)
-    #fragment = "\n".join([line for line in html.splitlines() if "price" in line.lower()])
     return fragment[:5000]
 
 
-def scrape_price_ai(fragment: str, api_key: str | None = None) -> float | None:
+async def scrape_price_ai(fragment: str, api_key: str | None = None) -> float | None:
     if not fragment:
         return None
 
+    prompt = (
+        "Extract the price from the following HTML snippet. "
+        "Return only the number (no currency):\n\n"
+        f"{fragment}"
+    )
     try:
-        client = OpenAI(api_key=api_key)
-
-
-        prompt = (
-            "Extract the price from the following HTML snippet. "
-            "Return only the number (no currency):\n\n"
-            f"{fragment}"
-        )
-
-        response = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=15
-        )
-
+        async with httpx.AsyncClient(verify=_ssl_context()) as http_client:
+            client = AsyncOpenAI(api_key=api_key, http_client=http_client, timeout=AI_TIMEOUT)
+            response = await client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=15,
+            )
         return parse_price(response.choices[0].message.content)
-
     except Exception as e:
-        print("AI SCRAPER ERROR:", e)
+        logger.warning("AI scraper error: %s", e)
         return None
 
-async def scrape_price_async(url: str, api_key: str | None = None) -> float | None:
-    print("\n--- AI/HEURISTIC SCRAPER START ---")
+
+async def scrape_price_async(
+    url: str,
+    api_key: str | None = None,
+    *,
+    headless: bool = True,
+    timeout: float = 20.0,
+) -> float | None:
     html = await scrape_raw_html(url)
-    price_regex = extract_price(html)  # dane strukturalne, potem heurystyka regex
-    print("HEURISTIC REGEX RESULT:", price_regex)
-    if price_regex is not None:
-        print("--- HEURISTIC REGEX SUCCESS ---")
-        return price_regex
-    print("--- HEURISTIC SCRAPER FAILED, switching to AI ---")
+
+    price = extract_price(html)  # dane strukturalne, potem heurystyka regex
+    if price is not None:
+        logger.info("Price from HTML: %s (%s)", price, url)
+        return price
+
     if html:
-        fragment = extract_price_fragments(html)
-        price_ai = scrape_price_ai(fragment, api_key)
+        price = await scrape_price_ai(extract_price_fragments(html), api_key)
+        if price is not None:
+            logger.info("Price from AI: %s (%s)", price, url)
+            return price
 
-        print("AI SCRAPER RESULT:", price_ai)
+    logger.info("HTML and AI failed, falling back to Selenium: %s", url)
+    # Selenium blokuje (kilka-kilkanascie sekund) - w osobnym watku, petla zdarzen obsluguje inne zadania
+    return await asyncio.to_thread(scrape_price_selenium, url, headless=headless, timeout=timeout)
 
-        if price_ai is not None:
-            print("--- AI SCRAPER SUCCESS ---")
-            return price_ai
-
-    print("--- AI SCRAPER FAILED, switching to SELENIUM ---")
-
-    # 3 selenium
-    price_browser = scrape_price_selenium(url)
-    print("SELENIUM RESULT:", price_browser)
-    return price_browser
 
 def scrape_price(url: str) -> float | None:
     return asyncio.run(scrape_price_async(url))
-

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from dataclasses import dataclass
 
@@ -44,7 +45,8 @@ class PriceService:
         if price is None:
             raise RejectedError("Cannot extract price from page")
 
-        self.record_price(product, price)
+        if self.record_price(product, price):
+            await self._notify_owner(product, price)
         return PriceCheck(product=product, price=price)
 
     async def check_all(self) -> None:
@@ -56,8 +58,10 @@ class PriceService:
                 if price is None:
                     logger.warning(f"No price found for product ID {product_id}")
                     continue
-                self.record_price(product, price)
+                alert_triggered = self.record_price(product, price)
                 logger.info(f"Saved price {price} for product ID {product_id}")
+                if alert_triggered:
+                    await self._notify_owner(product, price)
             except Exception:
                 # rollback, zeby niezapisane zmiany tego produktu nie trafily do commita nastepnego
                 self.products.rollback()
@@ -68,8 +72,8 @@ class PriceService:
 
         Dopoki cena zostaje <= progu, kolejne sprawdzenia nie wysylaja nic. Gdy cena wroci
         powyzej progu, alert sie "uzbraja" i nastepny spadek znow wysle maila.
-        Historia, alert i flaga zapisuja sie jednym commitem; mail idzie dopiero po commicie.
-        Zwraca True, jesli powstal nowy alert.
+        Historia, alert i flaga zapisuja sie jednym commitem. Tylko baza - maila wysyla wolajacy
+        (_notify_owner), gdy zwrocone zostanie True (= powstal nowy alert).
         """
         self.prices.add_history(product.id, price)
 
@@ -83,16 +87,19 @@ class PriceService:
 
         if alert_triggered:
             logger.info(f"ALERT! Price dropped for product {product.id}: {price}")
-            self._notify_owner(product, price)
 
         return alert_triggered
 
-    def _notify_owner(self, product: Product, price: float) -> None:
+    async def _notify_owner(self, product: Product, price: float) -> None:
         recipient_email = self.users.get_email(product.user_id)
         if not recipient_email:
             logger.warning(f"Product {product.id} has no owner email, alert not sent")
             return
-        self.mailer.send_price_alert(
+        # SMTP jest synchroniczne (polaczenie + TLS + logowanie = nawet kilka sekund) - w osobnym
+        # watku, zeby nie wstrzymywac petli zdarzen. Baze czytamy wyzej, w watku petli (sesja nie
+        # jest thread-safe), do watku idzie tylko wysylka.
+        await asyncio.to_thread(
+            self.mailer.send_price_alert,
             recipient_email=recipient_email,
             product_name=product.name,
             price=price,

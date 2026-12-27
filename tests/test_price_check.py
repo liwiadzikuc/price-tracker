@@ -187,3 +187,58 @@ def test_editing_other_fields_keeps_alert_state(client, product, fake_scraper, s
     _check(client, product["id"], fake_scraper, 90.0)
 
     assert len(sent_emails["alerts"]) == 1
+
+
+# ---------- mail z alertem nie blokuje petli zdarzen (#7) ----------
+
+def _record_threads(monkeypatch, mailer, fake_scraper):
+    """Zapisuje watek petli zdarzen (scraper jest async) i watek, w ktorym poszedl mail."""
+    import threading
+
+    threads = {}
+    original_send = mailer.send_price_alert
+
+    def handler(url):
+        threads["loop"] = threading.get_ident()
+        return 50.0
+
+    def send(**kwargs):
+        threads["mail"] = threading.get_ident()
+        return original_send(**kwargs)
+
+    fake_scraper.handler = handler
+    monkeypatch.setattr(mailer, "send_price_alert", send)
+    return threads
+
+
+def test_check_price_sends_alert_mail_off_the_event_loop(client, product, fake_scraper, mailer, sent_emails, monkeypatch):
+    threads = _record_threads(monkeypatch, mailer, fake_scraper)
+
+    client.get(f"/products/{product['id']}/check-price")
+
+    assert len(sent_emails["alerts"]) == 1
+    assert threads["mail"] != threads["loop"]
+
+
+def test_scheduler_sends_alert_mail_off_the_event_loop(client, run_scheduler, product, fake_scraper, mailer, sent_emails, monkeypatch):
+    threads = _record_threads(monkeypatch, mailer, fake_scraper)
+
+    run_scheduler()
+
+    assert len(sent_emails["alerts"]) == 1
+    assert threads["mail"] != threads["loop"]
+
+
+def test_alert_is_saved_before_mail_is_sent(client, product, fake_scraper, mailer, db_sessionmaker, monkeypatch):
+    seen = {}
+    fake_scraper.price = 50.0
+
+    def send(**kwargs):
+        with db_sessionmaker() as other_session:  # inna sesja widzi tylko zacommitowane dane
+            seen["alerts"] = other_session.query(PriceAlert).count()
+        return True
+
+    monkeypatch.setattr(mailer, "send_price_alert", send)
+    client.get(f"/products/{product['id']}/check-price")
+
+    assert seen["alerts"] == 1
