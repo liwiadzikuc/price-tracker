@@ -1,36 +1,105 @@
-from pydantic import BaseModel, ConfigDict
+import math
 from datetime import datetime
-from typing import Optional
+from typing import Annotated, Optional
+from urllib.parse import urlsplit
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints, model_validator
+
+EMAIL_MAX_LENGTH = 254
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_BYTES = 72
+NAME_MAX_LENGTH = 200
+URL_MAX_LENGTH = 2048
+PRICE_MAX = 10_000_000
+
+
+# ---------- e-mail i haslo ----------
+
+# Male litery, zeby Jan@x.pl i jan@x.pl to bylo jedno konto (w bazie adresy sa zawsze malymi).
+Email = Annotated[EmailStr, Field(max_length=EMAIL_MAX_LENGTH), AfterValidator(str.lower)]
+
+
+def _fits_bcrypt(password: str) -> str:
+    if len(password.encode("utf-8")) > PASSWORD_MAX_BYTES:
+        raise ValueError(f"Password is too long (max {PASSWORD_MAX_BYTES} bytes)")
+    return password
+
+
+Password = Annotated[str, Field(min_length=PASSWORD_MIN_LENGTH), AfterValidator(_fits_bcrypt)]
+
+VerificationCode = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{6}$")]
+
+
+# ---------- produkt ----------
+
+def _http_url(url: str) -> str:
+    if any(ch.isspace() for ch in url):
+        raise ValueError("URL cannot contain spaces")
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("URL must start with http:// or https:// and contain a domain")
+    return url
+
+
+def _finite(value: float) -> float:
+    if not math.isfinite(value):
+        raise ValueError("Price must be a finite number")
+    return value
+
+
+ProductName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAME_MAX_LENGTH)]
+ProductUrl = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=URL_MAX_LENGTH),
+    AfterValidator(_http_url),
+]
+TargetPrice = Annotated[float, Field(gt=0, le=PRICE_MAX), AfterValidator(_finite)]
+
+
+# ---------- uzytkownik ----------
 
 class UserBase(BaseModel):
     email: str
 
-class UserCreate(UserBase):
-    password:str
+
+class UserCreate(BaseModel):
+    email: Email
+    password: Password
+
 
 class UserRead(UserBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
 
+
 class UserLogin(BaseModel):
-    email: str
-    password: str
+    email: Email
+    password: Password
+
 
 class VerifyCode(BaseModel):
-    email: str
-    code: str
-    password: str
+    email: Email
+    code: VerificationCode
+    password: Password
+
 
 class ResendCode(BaseModel):
-    email: str
+    email: Email
+
+
+# ---------- produkt ----------
 
 class ProductBase(BaseModel):
     name: str
     url: str
     target_price: float
 
-class ProductCreate(ProductBase):
-    pass
+
+class ProductCreate(BaseModel):
+    name: ProductName
+    url: ProductUrl
+    target_price: TargetPrice
+
 
 class ProductRead(ProductBase):
     id: int
@@ -38,7 +107,17 @@ class ProductRead(ProductBase):
 
     model_config = ConfigDict(from_attributes=True)
 
+
 class ProductUpdate(BaseModel):
-    name: Optional[str] = None
-    url: Optional[str] = None
-    target_price: Optional[float] = None
+    """Czesciowa edycja: pomijasz pole = bez zmian. Jawny null jest bledem (kolumny sa NOT NULL)."""
+
+    name: Optional[ProductName] = None
+    url: Optional[ProductUrl] = None
+    target_price: Optional[TargetPrice] = None
+
+    @model_validator(mode="after")
+    def _no_explicit_nulls(self):
+        nulls = sorted(field for field in self.model_fields_set if getattr(self, field) is None)
+        if nulls:
+            raise ValueError(f"Fields cannot be null: {', '.join(nulls)}")
+        return self

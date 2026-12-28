@@ -11,7 +11,7 @@ apscheduler==3.10.4
 python-dotenv==1.0.1
 psycopg2-binary
 python-multipart
-email-validator
-bcrypt
+email-validator==2.4.0
+bcrypt==5.1.0
 alembic==1.20.1
 truststore==0.10.5
