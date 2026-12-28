@@ -1,5 +1,5 @@
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Optional
 from urllib.parse import urlsplit
 
@@ -65,6 +65,18 @@ ProductUrl = Annotated[
 TargetPrice = Annotated[float, Field(gt=0, le=PRICE_MAX), AfterValidator(_finite)]
 
 
+# ---------- odpowiedzi ----------
+
+def _as_utc(value: datetime) -> datetime:
+    # SQLite (testy) zwraca daty bez strefy, Postgres - w strefie sesji; w API zawsze UTC ("...Z")
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
+
+
 # ---------- uzytkownik ----------
 
 class UserBase(BaseModel):
@@ -112,7 +124,7 @@ class ProductCreate(BaseModel):
 
 class ProductRead(ProductBase):
     id: int
-    created_at: datetime
+    created_at: UtcDatetime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -130,3 +142,27 @@ class ProductUpdate(BaseModel):
         if nulls:
             raise ValueError(f"Fields cannot be null: {', '.join(nulls)}")
         return self
+
+
+# ---------- ceny ----------
+
+class PriceHistoryRead(BaseModel):
+    price: float
+    checked_at: UtcDatetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PriceAlertRead(BaseModel):
+    id: int
+    price: float
+    created_at: UtcDatetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PriceCheckRead(BaseModel):
+    product_id: int
+    name: str
+    url: str
+    current_price: float
