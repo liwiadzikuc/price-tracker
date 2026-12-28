@@ -9,6 +9,7 @@ from app.repositories.sessions import SessionRepository
 from app.repositories.users import UserRepository
 from app.services import verification
 from app.services.errors import DeliveryError, RateLimitedError, RejectedError, UnauthorizedError
+from app.services.rate_limit import AuthThrottle
 from app.services.verification import VerifyResult
 
 INVALID_CREDENTIALS = "Invalid email or password"
@@ -28,13 +29,22 @@ class LoginResult:
 
 
 class AuthService:
-    def __init__(self, users: UserRepository, sessions: SessionRepository, mailer: EmailSender, clock: Clock):
+    def __init__(
+        self,
+        users: UserRepository,
+        sessions: SessionRepository,
+        mailer: EmailSender,
+        clock: Clock,
+        throttle: AuthThrottle,
+    ):
         self.users = users
         self.sessions = sessions
         self.mailer = mailer
         self.clock = clock
+        self.throttle = throttle
 
-    def register(self, email: str, password: str) -> RegisterResult:
+    def register(self, email: str, password: str, client_ip: str) -> RegisterResult:
+        self._ensure_signup_allowed(client_ip)
         user = self.users.get_by_email(email)
         if user and user.is_verified:
             raise RejectedError("Email already registered")
@@ -46,8 +56,9 @@ class AuthService:
             user = self.users.add(User(email=email, password=hash_password(password)))
         return RegisterResult(user=user, email_sent=self._send_new_code(user))
 
-    def resend_code(self, email: str) -> None:
+    def resend_code(self, email: str, client_ip: str) -> None:
         """Dla nieznanego maila i zweryfikowanego konta nic nie robi (bez bledu) - nie zdradzamy stanu kont."""
+        self._ensure_signup_allowed(client_ip)
         user = self.users.get_by_email(email)
         if not user or user.is_verified:
             return
@@ -69,10 +80,21 @@ class AuthService:
         if result is not VerifyResult.OK:
             raise RejectedError("Invalid code or email")
 
-    def login(self, email: str, password: str) -> LoginResult:
+    def login(self, email: str, password: str, client_ip: str) -> LoginResult:
+        now = self.clock()
+        # limit sprawdzamy PRZED baza i bcryptem: zablokowany atakujacy nie dostaje nawet odpowiedzi
+        # "zle haslo", a serwer nie liczy kosztownych hashy dla kazdej jego proby
+        wait = self.throttle.login_retry_after(email, client_ip, now)
+        if wait:
+            raise RateLimitedError(
+                f"Za dużo nieudanych prób logowania. Spróbuj ponownie za {wait} s.", retry_after=wait
+            )
+
         user = self.users.get_by_email(email)
         if not user or not verify_password(password, user.password):
+            self.throttle.login_failed(email, client_ip, now)
             raise RejectedError(INVALID_CREDENTIALS)
+        self.throttle.login_succeeded(email, client_ip)
         if not user.is_verified:
             raise RejectedError("Account not verified")
 
@@ -105,6 +127,14 @@ class AuthService:
         if session is not None:
             self.sessions.delete(session)
             self.sessions.commit()
+
+    def _ensure_signup_allowed(self, client_ip: str) -> None:
+        """Limit na IP dla /register i /resend-code - kazde wywolanie liczy sie jako proba."""
+        now = self.clock()
+        wait = self.throttle.signup_retry_after(client_ip, now)
+        if wait:
+            raise RateLimitedError(f"Za dużo prób z tego adresu. Spróbuj ponownie za {wait} s.", retry_after=wait)
+        self.throttle.signup_attempted(client_ip, now)
 
     def _ensure_can_send(self, user: User) -> None:
         wait = verification.seconds_until_can_send(user, self.clock())

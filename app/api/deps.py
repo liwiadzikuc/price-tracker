@@ -1,4 +1,4 @@
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from app.repositories.users import UserRepository
 from app.services.auth import AuthService
 from app.services.errors import UnauthorizedError
 from app.services.prices import PriceService
+from app.services.rate_limit import AuthThrottle
 from app.services.products import ProductService
 
 
@@ -36,6 +37,20 @@ def get_clock() -> Clock:
     return utcnow
 
 
+# jeden obiekt na caly proces - liczniki prob musza przetrwac miedzy zadaniami
+_auth_throttle = AuthThrottle()
+
+
+def get_auth_throttle() -> AuthThrottle:
+    return _auth_throttle
+
+
+def get_client_ip(request: Request) -> str:
+    # Za reverse proxy (nginx, Docker) to bedzie IP proxy - wtedy uvicorn trzeba uruchomic z
+    # --proxy-headers --forwarded-allow-ips=<ip proxy>, zeby request.client bral IP z X-Forwarded-For.
+    return request.client.host if request.client else "unknown"
+
+
 # ---------- serwisy ----------
 # build_* to zwykle funkcje (uzywa ich tez scheduler, ktory dziala poza zadaniem HTTP);
 # get_* to te same funkcje opakowane w Depends dla endpointow.
@@ -54,8 +69,11 @@ def get_auth_service(
     db: Session = Depends(get_db),
     mailer: EmailSender = Depends(get_mailer),
     clock: Clock = Depends(get_clock),
+    throttle: AuthThrottle = Depends(get_auth_throttle),
 ) -> AuthService:
-    return AuthService(users=UserRepository(db), sessions=SessionRepository(db), mailer=mailer, clock=clock)
+    return AuthService(
+        users=UserRepository(db), sessions=SessionRepository(db), mailer=mailer, clock=clock, throttle=throttle
+    )
 
 
 def get_product_service(db: Session = Depends(get_db)) -> ProductService:

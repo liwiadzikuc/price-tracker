@@ -119,6 +119,8 @@ async function login() {
     } else if (data.detail === "Account not verified") {
         alert("Konto nie jest jeszcze zweryfikowane. Wpisz kod z maila albo wyślij nowy.");
         showVerify(email, password);
+    } else if (res.status === 429 || res.status === 422) {
+        alert(errorText(data));  // blokada po zbyt wielu probach albo zly format danych
     } else {
         alert("Błędny login lub hasło");
     }
