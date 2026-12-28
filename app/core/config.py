@@ -19,12 +19,22 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str | None = None
     smtp_password: str | None = None
+    # bez limitu czasu wysylka czekalaby w nieskonczonosc, gdy serwer pocztowy nie odpowiada
+    smtp_timeout_seconds: float = 10.0
 
     price_check_interval_minutes: int = 60
 
     # przegladarka (ostatni fallback scrapera); SELENIUM_HEADLESS=false pokazuje okno - przydatne przy debugowaniu
     selenium_headless: bool = True
     selenium_timeout_seconds: float = 20.0
+
+    # Adresy, z ktorych frontend moze wolac API (CORS), oddzielone przecinkami.
+    # Domyslnie Live Server z VS Code; inny port/serwer -> ustaw CORS_ORIGINS w .env.
+    cors_origins: str = "http://localhost:5500,http://127.0.0.1:5500"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip().rstrip("/") for origin in self.cors_origins.split(",") if origin.strip()]
 
 
 @lru_cache

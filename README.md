@@ -58,6 +58,14 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
+Frontend (w drugim terminalu) — musi działać pod adresem z `CORS_ORIGINS` w `.env` (domyślnie port 5500):
+
+```bash
+python -m http.server 5500 -d frontend
+```
+
+i otwórz http://localhost:5500. Zamiast tego możesz użyć rozszerzenia Live Server w VS Code (też port 5500). Otwarcie `index.html` prosto z dysku (`file://`) nie zadziała — API odpowiada tylko adresom z listy.
+
 ---
 
 ## Baza danych i migracje (Alembic)
