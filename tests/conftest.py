@@ -13,9 +13,10 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
-from app.api.deps import get_clock, get_mailer, get_scraper  # noqa: E402
+from app.api.deps import get_auth_throttle, get_client_ip, get_clock, get_mailer, get_scraper  # noqa: E402
 from app.core.db import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services.rate_limit import AuthThrottle  # noqa: E402
 
 
 @pytest.fixture
@@ -132,12 +133,28 @@ def fake_scraper():
 
 
 @pytest.fixture
+def throttle():
+    return AuthThrottle()
+
+
+class ClientIp:
+
+    def __init__(self):
+        self.value = "203.0.113.1"
+
+
+@pytest.fixture
+def client_ip():
+    return ClientIp()
+
+
+@pytest.fixture
 def clock():
     return FakeClock()
 
 
 @pytest.fixture
-def client(db_sessionmaker, mailer, fake_scraper, clock):
+def client(db_sessionmaker, mailer, fake_scraper, clock, throttle, client_ip):
     def override_get_db():
         session = db_sessionmaker()
         try:
@@ -149,6 +166,8 @@ def client(db_sessionmaker, mailer, fake_scraper, clock):
     app.dependency_overrides[get_mailer] = lambda: mailer
     app.dependency_overrides[get_scraper] = lambda: fake_scraper
     app.dependency_overrides[get_clock] = lambda: clock
+    app.dependency_overrides[get_auth_throttle] = lambda: throttle
+    app.dependency_overrides[get_client_ip] = lambda: client_ip.value
     # Bez "with TestClient(...)" -> nie odpala sie lifespan, czyli APScheduler nie startuje.
     yield TestClient(app)
     app.dependency_overrides.clear()

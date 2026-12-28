@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api.deps import get_auth_service, get_bearer_token
+from app.api.deps import get_auth_service, get_bearer_token, get_client_ip
 from app.schemas import ResendCode, UserCreate, UserLogin, VerifyCode
 from app.services.auth import AuthService
 
@@ -10,8 +10,10 @@ RESEND_MESSAGE = "Jeśli konto istnieje i nie jest zweryfikowane, wysłaliśmy n
 
 
 @router.post("/register")
-def register(data: UserCreate, auth: AuthService = Depends(get_auth_service)):
-    result = auth.register(data.email, data.password)
+def register(
+    data: UserCreate, ip: str = Depends(get_client_ip), auth: AuthService = Depends(get_auth_service)
+):
+    result = auth.register(data.email, data.password, ip)
     if result.email_sent:
         message = "Rejestracja udana, sprawdź email i wpisz kod weryfikacyjny."
     else:
@@ -20,9 +22,9 @@ def register(data: UserCreate, auth: AuthService = Depends(get_auth_service)):
 
 
 @router.post("/resend-code")
-def resend_code(data: ResendCode, auth: AuthService = Depends(get_auth_service)):
+def resend_code(data: ResendCode, ip: str = Depends(get_client_ip), auth: AuthService = Depends(get_auth_service)):
     # ta sama odpowiedz dla nieznanego maila i zweryfikowanego konta - nie zdradzamy, ktore konta istnieja
-    auth.resend_code(data.email)
+    auth.resend_code(data.email, ip)
     return {"message": RESEND_MESSAGE}
 
 
@@ -33,8 +35,8 @@ def verify(data: VerifyCode, auth: AuthService = Depends(get_auth_service)):
 
 
 @router.post("/login")
-def login(data: UserLogin, auth: AuthService = Depends(get_auth_service)):
-    result = auth.login(data.email, data.password)
+def login(data: UserLogin, ip: str = Depends(get_client_ip), auth: AuthService = Depends(get_auth_service)):
+    result = auth.login(data.email, data.password, ip)
     return {
         "access_token": result.access_token,
         "token_type": "bearer",

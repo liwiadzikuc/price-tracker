@@ -106,9 +106,10 @@ def test_hourly_send_limit(client, register_user, clock, sent_emails):
     assert _resend(client).status_code == 200
 
 
-def test_limits_do_not_apply_to_unknown_or_verified(client, verified_user, sent_emails):
+def test_limits_do_not_apply_to_unknown_or_verified(client, verified_user, sent_emails, client_ip):
     """Ogolna odpowiedz 200 bez maila - bez 429, ktore zdradzaloby stan konta."""
     verified_user(EMAIL)
-    for _ in range(10):
+    for i in range(10):
+        client_ip.value = f"198.51.100.{i}"
         assert _resend(client).status_code == 200
         assert client.post("/resend-code", json={"email": "nikt@example.com"}).status_code == 200
