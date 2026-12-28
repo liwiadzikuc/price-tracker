@@ -15,6 +15,7 @@ from openai import AsyncOpenAI
 
 from app.integrations.scraper.browser import scrape_price_selenium
 from app.integrations.scraper.parsing import PRICE_KEYWORDS, extract_price, parse_price
+from app.integrations.scraper.url_safety import UnsafeUrlError, check_url, fetch_public
 
 logger = logging.getLogger(__name__)
 
@@ -37,12 +38,15 @@ def _ssl_context() -> ssl.SSLContext:
 async def scrape_raw_html(url: str) -> str | None:
     headers = {"User-Agent": random.choice(USER_AGENTS)}
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, verify=_ssl_context()) as client:
-            response = await client.get(url, follow_redirects=True, headers=headers)
-            if response.status_code == 200:
-                return response.text
-            logger.info("HTTP %s for %s", response.status_code, url)
-            return None
+        # fetch_public: tylko publiczne adresy, takze po przekierowaniach (ochrona przed SSRF)
+        response = await fetch_public(url, headers=headers, timeout=HTTP_TIMEOUT, verify=_ssl_context())
+        if response.status_code == 200:
+            return response.text
+        logger.info("HTTP %s for %s", response.status_code, url)
+        return None
+    except UnsafeUrlError as e:
+        logger.warning("Blocked unsafe URL %s: %s", url, e)
+        return None
     except Exception as e:
         logger.warning("HTTP error for %s: %s", url, e)
         return None
@@ -91,6 +95,12 @@ async def scrape_price_async(
     headless: bool = True,
     timeout: float = 20.0,
 ) -> float | None:
+    try:
+        await check_url(url)
+    except UnsafeUrlError as e:
+        logger.warning("Blocked unsafe URL %s: %s", url, e)
+        return None
+
     html = await scrape_raw_html(url)
 
     price = extract_price(html)  # dane strukturalne, potem heurystyka regex

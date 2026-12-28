@@ -4,6 +4,7 @@ Funkcja jest synchroniczna i blokujaca (Selenium nie ma API async) - kod async w
 przez asyncio.to_thread, zeby nie blokowac petli zdarzen serwera.
 """
 
+import asyncio
 import logging
 import random
 import threading
@@ -15,6 +16,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 
 from app.integrations.scraper.parsing import extract_price, parse_price
+from app.integrations.scraper.url_safety import UnsafeUrlError, check_url
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +54,8 @@ def _scrape(url: str, headless: bool, timeout: float) -> float | None:
             # strona laduje sie za dlugo (np. reklamy) - cena moze juz byc w tym, co sie zaladowalo
             logger.info("Selenium: page load timeout, reading what has loaded")
 
+        _ensure_public(driver.current_url)
+
         # zamiast stalego sleep: sprawdzamy co POLL_SECONDS, konczymy jak tylko cena jest
         # (JS dorenderowal strone / Cloudflare przepuscil), a po `timeout` sie poddajemy
         price = WebDriverWait(driver, timeout, poll_frequency=POLL_SECONDS).until(lambda d: _read_price(d, url))
@@ -59,6 +63,9 @@ def _scrape(url: str, headless: bool, timeout: float) -> float | None:
         return price
     except TimeoutException:
         logger.warning("Selenium: no price found within %ss: %s", timeout, url)
+        return None
+    except UnsafeUrlError as e:
+        logger.warning("Selenium: redirected to unsafe URL from %s: %s", url, e)
         return None
     except Exception:
         logger.exception("Selenium error: %s", url)
@@ -69,6 +76,10 @@ def _scrape(url: str, headless: bool, timeout: float) -> float | None:
                 driver.quit()
             except Exception:
                 logger.warning("Selenium: driver.quit() failed", exc_info=True)
+
+
+def _ensure_public(url: str) -> None:
+    asyncio.run(check_url(url))
 
 
 def _chrome_options() -> Options:
