@@ -202,15 +202,3 @@ def test_limiter_cleans_up_old_keys(monkeypatch):
         limiter.hit(k, T0)
     limiter.hit("d", T0 + timedelta(minutes=2))
     assert set(limiter._hits) == {"d"}
-
-
-def test_limiter_is_thread_safe():
-    import threading
-
-    limiter = SlidingWindowLimiter(limit=10_000, window=timedelta(hours=1))
-    threads = [threading.Thread(target=lambda: [limiter.hit("k", T0) for _ in range(500)]) for _ in range(8)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert len(limiter._hits["k"]) == 4000

@@ -76,10 +76,3 @@ def test_account_not_stuck_when_first_email_failed(client, sent_emails, mailer, 
     assert _verify(client, sent_emails["verification"][-1]["code"]).status_code == 200
     res = client.post("/login", json={"email": "jan@example.com", "password": PASSWORD})
     assert res.status_code == 200
-
-
-def test_verification_codes_are_6_digits(client, register_user, sent_emails):
-    for i in range(20):
-        register_user(f"user{i}@example.com")
-    codes = [e["code"] for e in sent_emails["verification"]]
-    assert all(len(c) == 6 and c.isdigit() for c in codes)

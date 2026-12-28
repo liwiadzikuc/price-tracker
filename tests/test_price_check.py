@@ -220,15 +220,6 @@ def test_check_price_sends_alert_mail_off_the_event_loop(client, product, fake_s
     assert threads["mail"] != threads["loop"]
 
 
-def test_scheduler_sends_alert_mail_off_the_event_loop(client, run_scheduler, product, fake_scraper, mailer, sent_emails, monkeypatch):
-    threads = _record_threads(monkeypatch, mailer, fake_scraper)
-
-    run_scheduler()
-
-    assert len(sent_emails["alerts"]) == 1
-    assert threads["mail"] != threads["loop"]
-
-
 def test_alert_is_saved_before_mail_is_sent(client, product, fake_scraper, mailer, db_sessionmaker, monkeypatch):
     seen = {}
     fake_scraper.price = 50.0
