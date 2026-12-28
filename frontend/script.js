@@ -329,7 +329,7 @@ async function showHistory(id) {
 
     history.forEach(h => {
         const li = document.createElement("li");
-        li.textContent = `Cena: ${h.price} zł | ${h.checked_at}`;
+        li.textContent = `Cena: ${h.price} zł | ${new Date(h.checked_at).toLocaleString("pl-PL")}`;
         list.appendChild(li);
     });
 }

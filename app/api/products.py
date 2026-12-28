@@ -1,7 +1,14 @@
 from fastapi import APIRouter, Depends
 
 from app.api.deps import get_current_user, get_price_service, get_product_service
-from app.schemas import ProductCreate, ProductRead, ProductUpdate
+from app.schemas import (
+    PriceAlertRead,
+    PriceCheckRead,
+    PriceHistoryRead,
+    ProductCreate,
+    ProductRead,
+    ProductUpdate,
+)
 from app.services.prices import PriceService
 from app.services.products import ProductService
 
@@ -37,22 +44,17 @@ def remove_product(id: int, user=Depends(get_current_user), products: ProductSer
     return {"message": f"Product with ID {id} deleted successfully"}
 
 
-@router.get("/{id}/check-price")
+@router.get("/{id}/check-price", response_model=PriceCheckRead)
 async def check_price(id: int, user=Depends(get_current_user), prices: PriceService = Depends(get_price_service)):
     check = await prices.check_product(user.id, id)
-    return {
-        "product_id": id,
-        "name": check.product.name,
-        "url": check.product.url,
-        "current_price": check.price,
-    }
+    return PriceCheckRead(product_id=check.product_id, name=check.name, url=check.url, current_price=check.price)
 
 
-@router.get("/{id}/history")
+@router.get("/{id}/history", response_model=list[PriceHistoryRead])
 def price_history(id: int, user=Depends(get_current_user), products: ProductService = Depends(get_product_service)):
-    return [{"price": h.price, "checked_at": h.checked_at} for h in products.history(user.id, id)]
+    return products.history(user.id, id)
 
 
-@router.get("/{id}/alerts")
+@router.get("/{id}/alerts", response_model=list[PriceAlertRead])
 def product_alerts(id: int, user=Depends(get_current_user), products: ProductService = Depends(get_product_service)):
-    return [{"id": a.id, "price": a.price, "created_at": a.created_at} for a in products.alerts(user.id, id)]
+    return products.alerts(user.id, id)
