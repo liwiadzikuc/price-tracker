@@ -1,0 +1,5 @@
+# pliki uruchamiane w kontenerze (Linux) musza miec konce linii LF - z CRLF skrypt nie wystartuje
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.Dockerfile text eol=lf
+docker/*.conf text eol=lf

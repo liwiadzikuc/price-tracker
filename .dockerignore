@@ -1,0 +1,18 @@
+# do obrazu trafia tylko to, co potrzebne do uruchomienia
+.git
+.github
+.idea
+.vscode
+.env
+.env.*
+!.env.example
+.venv
+venv
+app/venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+tests
+README.md
+docker-compose.yml

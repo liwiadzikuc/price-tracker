@@ -30,3 +30,11 @@ jobs:
       - run: pip install -r requirements-dev.txt
       # testy uzywaja SQLite w pamieci i mockow - nie potrzebuja Postgresa, SMTP ani OpenAI
       - run: pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker build -t price-tracker-api .
+      - run: docker build -f docker/web.Dockerfile -t price-tracker-web .

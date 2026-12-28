@@ -74,6 +74,13 @@ def test_headless_by_default(chrome):
     assert chrome.kwargs["headless"] is True
 
 
+def test_browser_and_driver_paths_passed_to_chrome(chrome):
+    chrome.driver = FakeDriver([PRICE_PAGE])
+    browser.scrape_price_selenium("https://shop", browser_path="/usr/bin/chromium", driver_path="/opt/chromedriver")
+    assert chrome.kwargs["browser_executable_path"] == "/usr/bin/chromium"
+    assert chrome.kwargs["driver_executable_path"] == "/opt/chromedriver"
+
+
 def test_headless_can_be_disabled(chrome):
     chrome.driver = FakeDriver([PRICE_PAGE])
     browser.scrape_price_selenium("https://shop", headless=False)
@@ -130,7 +137,7 @@ def test_limits_number_of_browsers_at_once(chrome, monkeypatch):
     running = 0
     peak = 0
 
-    def slow_scrape(url, headless, timeout):
+    def slow_scrape(url, *options):
         nonlocal running, peak
         with lock:
             running += 1

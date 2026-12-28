@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # przegladarka (ostatni fallback scrapera); SELENIUM_HEADLESS=false pokazuje okno - przydatne przy debugowaniu
     selenium_headless: bool = True
     selenium_timeout_seconds: float = 20.0
+    chrome_binary_path: str | None = None
+    chromedriver_path: str | None = None
 
     # Adresy, z ktorych frontend moze wolac API (CORS), oddzielone przecinkami.
     # Domyslnie Live Server z VS Code; inny port/serwer -> ustaw CORS_ORIGINS w .env.
