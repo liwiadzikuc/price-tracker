@@ -35,6 +35,27 @@ document.addEventListener("DOMContentLoaded", () => {
 
 });
 
+// ---------- bledy z API ----------
+function errorText(data) {
+    const detail = data && data.detail;
+    if (Array.isArray(detail)) {
+        return detail.map(e => {
+            const field = e.loc ? e.loc[e.loc.length - 1] : "";
+            const msg = String(e.msg).replace(/^Value error, /, "");
+            return field && field !== "body" ? `${field}: ${msg}` : msg;
+        }).join("\n");
+    }
+    return detail || "Nieznany błąd";
+}
+
+async function readError(res) {
+    try {
+        return errorText(await res.json());
+    } catch {
+        return `HTTP ${res.status}`;
+    }
+}
+
 // ---------- sesja ----------
 
 function isLoggedIn() {
@@ -121,7 +142,7 @@ async function resendCode() {
     });
     const data = await res.json();
 
-    alert(res.ok ? data.message : "Błąd: " + data.detail);
+    alert(res.ok ? data.message : "Błąd: " + errorText(data));
 }
 
 async function register() {
@@ -142,7 +163,7 @@ async function register() {
         document.getElementById("reg-password").value = "";
         showVerify(email, password);
     } else {
-        alert("Błąd rejestracji: " + data.detail);
+        alert("Błąd rejestracji:\n" + errorText(data));
     }
 }
 
@@ -167,7 +188,7 @@ async function verifyCode() {
         document.getElementById("not-logged-in").style.display = "block";
         document.getElementById("verify").style.display = "none";
     } else {
-        alert("Błąd: " + data.detail);
+        alert("Błąd: " + errorText(data));
     }
 }
 
@@ -273,7 +294,7 @@ async function addProduct() {
         alert("Dodano produkt!");
         loadProducts();
     } else {
-        alert("Błąd przy dodawaniu produktu.");
+        alert("Błąd przy dodawaniu produktu:\n" + await readError(res));
     }
 }
 
@@ -357,6 +378,6 @@ async function editProduct() {
         closeEditModal();
         loadProducts();
     } else {
-        alert("Błąd przy aktualizacji produktu.");
+        alert("Błąd przy aktualizacji produktu:\n" + await readError(res));
     }
 }

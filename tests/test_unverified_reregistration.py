@@ -25,41 +25,41 @@ def _last_code(sent_emails):
 # ---------- ponowna rejestracja niezweryfikowanego adresu ----------
 
 def test_reregister_unverified_sets_new_password_and_code(client, sent_emails, clock):
-    _register(client, "pierwsze")
+    _register(client, "pierwsze-haslo")
     first_code = _last_code(sent_emails)
     clock.advance(seconds=61)
 
-    res = _register(client, "drugie")
+    res = _register(client, "drugie-haslo")
 
     assert res.status_code == 200
     assert res.json()["email_sent"] is True
     new_code = _last_code(sent_emails)
     if new_code != first_code:
-        assert _verify(client, first_code, "drugie").status_code == 400  # stary kod juz nie dziala
-    assert _verify(client, new_code, "drugie").status_code == 200
-    assert _login(client, "drugie").status_code == 200
-    assert _login(client, "pierwsze").status_code == 400
+        assert _verify(client, first_code, "drugie-haslo").status_code == 400  # stary kod juz nie dziala
+    assert _verify(client, new_code, "drugie-haslo").status_code == 200
+    assert _login(client, "drugie-haslo").status_code == 200
+    assert _login(client, "pierwsze-haslo").status_code == 400
 
 
 def test_reregister_does_not_create_second_account(client, sent_emails, clock, db):
-    _register(client, "pierwsze")
+    _register(client, "pierwsze-haslo")
     clock.advance(seconds=61)
-    _register(client, "drugie")
+    _register(client, "drugie-haslo")
 
     assert db.query(User).filter_by(email=VICTIM).count() == 1
 
 
 def test_reregister_respects_send_limits_and_keeps_old_password(client, sent_emails, clock):
-    _register(client, "pierwsze")
+    _register(client, "pierwsze-haslo")
     code = _last_code(sent_emails)
     clock.advance(seconds=10)
 
-    res = _register(client, "drugie")
+    res = _register(client, "drugie-haslo")
 
     assert res.status_code == 429
     assert "Retry-After" in res.headers
     # nic sie nie zmienilo: dalej obowiazuje pierwsze haslo i pierwszy kod
-    assert _verify(client, code, "pierwsze").status_code == 200
+    assert _verify(client, code, "pierwsze-haslo").status_code == 200
 
 
 def test_reregister_verified_email_still_rejected(client, verified_user):

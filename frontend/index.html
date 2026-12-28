@@ -12,16 +12,16 @@
 <section id="register">
     <h2>Rejestracja</h2>
     <form id="register-form">
-        <input id="reg-email" placeholder="E-mail" required >
-        <input id="reg-password" type="password" placeholder="Hasło" required >
+        <input id="reg-email" type="email" placeholder="E-mail" maxlength="254" required>
+        <input id="reg-password" type="password" placeholder="Hasło (min. 8 znaków)" minlength="8" maxlength="72" required>
         <button type="submit">Zarejestruj</button>
     </form>
 </section>
 <section id="login">
     <h2>Logowanie</h2>
     <form id="login-form">
-        <input id="login-email" placeholder="E-mail">
-        <input id="login-password" type="password" placeholder="Hasło">
+        <input id="login-email" type="email" placeholder="E-mail" required>
+        <input id="login-password" type="password" placeholder="Hasło" required>
         <button onclick="submit">Zaloguj</button>
     </form>
 </section>
@@ -29,9 +29,9 @@
 <section id="verify" class="hidden">
     <h2>Weryfikacja konta</h2>
     <form id="verify-form">
-        <input id="verify-email" placeholder="E-mail">
-        <input id="verify-code" placeholder="Kod z e-maila">
-        <input id="verify-password" type="password" placeholder="Hasło podane przy rejestracji">
+        <input id="verify-email" type="email" placeholder="E-mail" required>
+        <input id="verify-code" placeholder="Kod z e-maila (6 cyfr)" inputmode="numeric" pattern="\d{6}" maxlength="6" required>
+        <input id="verify-password" type="password" placeholder="Hasło podane przy rejestracji" required>
         <button onclick="submit">Potwierdź</button>
     </form>
     <button type="button" id="resend-code-btn" onclick="resendCode()">Wyślij kod ponownie</button>
@@ -40,9 +40,9 @@
 <section id="add-product">
     <h2>Dodaj produkt</h2>
     <form id="productForm">
-        <input type="text" id="name" placeholder="Nazwa produktu" required>
-        <input type="text" id="url" placeholder="URL produktu" required>
-        <input type="number" id="target_price" placeholder="Cena docelowa" step="0.01" required>
+        <input type="text" id="name" placeholder="Nazwa produktu" maxlength="200" required>
+        <input type="url" id="url" placeholder="URL produktu (https://...)" maxlength="2048" required>
+        <input type="number" id="target_price" placeholder="Cena docelowa" step="0.01" min="0.01" max="10000000" required>
         <button type="submit">Dodaj</button>
     </form>
 </section>
@@ -73,13 +73,13 @@
         <input type="hidden" id="edit-id"> 
         
         <label for="edit-name">Nazwa:</label>
-        <input type="text" id="edit-name" required>
+        <input type="text" id="edit-name" maxlength="200" required>
 
         <label for="edit-url">URL:</label>
-        <input type="text" id="edit-url" required>
+        <input type="url" id="edit-url" maxlength="2048" required>
 
         <label for="edit-target_price">Cena docelowa:</label>
-        <input type="number" id="edit-target_price" step="0.01" required>
+        <input type="number" id="edit-target_price" step="0.01" min="0.01" max="10000000" required>
         
         <button type="submit">Zapisz zmiany</button>
         <button type="button" onclick="closeEditModal()">Anuluj</button>

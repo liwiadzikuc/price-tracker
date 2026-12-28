@@ -30,7 +30,7 @@ def test_register_stores_hashed_password(client, db):
 def test_register_duplicate_verified_email_rejected(client, verified_user):
     verified_user("jan@example.com")
 
-    res = client.post("/register", json={"email": "jan@example.com", "password": "inne"})
+    res = client.post("/register", json={"email": "jan@example.com", "password": "InneHaslo1"})
 
     assert res.status_code == 400
     assert res.json()["detail"] == "Email already registered"
@@ -83,13 +83,13 @@ def test_verification_code_is_single_use(client, register_user):
 def test_login_wrong_password(client, verified_user):
     verified_user()
 
-    res = client.post("/login", json={"email": "jan@example.com", "password": "zle"})
+    res = client.post("/login", json={"email": "jan@example.com", "password": "ZleHaslo1"})
 
     assert res.status_code == 400
     assert res.json()["detail"] == "Invalid email or password"
 
 
 def test_login_unknown_email(client):
-    res = client.post("/login", json={"email": "nikt@example.com", "password": "x"})
+    res = client.post("/login", json={"email": "nikt@example.com", "password": "ZleHaslo1"})
     assert res.status_code == 400
     assert res.json()["detail"] == "Invalid email or password"
