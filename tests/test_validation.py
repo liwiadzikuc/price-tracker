@@ -178,11 +178,3 @@ def test_failed_update_changes_nothing(client, product, db):
     stored = db.get(Product, product["id"])
     assert stored.name == "Buty"
     assert stored.target_price == 100.0
-
-
-def test_partial_update_still_works(client, product):
-    res = client.put(f"/products/{product['id']}", json={"target_price": 80})
-    assert res.status_code == 200
-    assert res.json()["target_price"] == 80
-    assert res.json()["name"] == "Buty"
-

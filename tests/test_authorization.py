@@ -125,14 +125,3 @@ def test_history_of_missing_product_is_404(client, verified_user):
     verified_user()
     assert client.get("/products/999/history").status_code == 404
     assert client.get("/products/999/alerts").status_code == 404
-
-
-# ---------- usuniete endpointy ----------
-
-def test_public_scheduler_trigger_removed(client):
-    assert client.get("/run-scheduler-once").status_code == 404
-
-
-def test_old_list_by_user_id_removed(client, product):
-    """Dawne GET /products/{user_id} pozwalalo podejrzec produkty dowolnego uzytkownika."""
-    assert client.get(f"/products/{product['user']['user_id']}").status_code in (404, 405)

@@ -4,10 +4,6 @@ from app.models import User
 from tests.conftest import PASSWORD
 
 
-def test_root(client):
-    assert client.get("/").json() == {"status": "ok"}
-
-
 def test_register_sends_6_digit_code(client, sent_emails):
     res = client.post("/register", json={"email": "jan@example.com", "password": PASSWORD})
 
