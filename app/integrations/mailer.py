@@ -23,6 +23,7 @@ class SmtpEmailSender:
         self.port = settings.smtp_port
         self.user = settings.smtp_user
         self.password = settings.smtp_password
+        self.timeout = settings.smtp_timeout_seconds
 
     def send_verification_code(self, recipient_email: str, code: str) -> bool:
         body = f"""
@@ -68,7 +69,8 @@ class SmtpEmailSender:
         msg.attach(MIMEText(body, "plain"))
 
         try:
-            with smtplib.SMTP(self.server, self.port) as server:
+            # timeout dotyczy polaczenia i kazdej operacji (TLS, logowanie, wysylka)
+            with smtplib.SMTP(self.server, self.port, timeout=self.timeout) as server:
                 server.starttls()
                 server.login(self.user, self.password)
                 server.sendmail(self.user, recipient_email, msg.as_string())

@@ -26,13 +26,15 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Price Tracker", lifespan=lifespan)
 
-# cors - frontend gada z api
+# CORS: przegladarka pozwoli czytac odpowiedzi API tylko stronom z tej listy.
+# Token idzie w naglowku Authorization (nie w ciasteczku), wiec credentials nie sa potrzebne.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=get_settings().cors_origin_list,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After"],  # frontend moze odczytac, ile czekac po 429
 )
 
 register_error_handlers(app)
