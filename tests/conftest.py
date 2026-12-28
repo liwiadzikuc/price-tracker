@@ -7,6 +7,8 @@ os.environ["OPENAI_API_KEY"] = "test-key"
 
 from datetime import datetime, timedelta, timezone  # noqa: E402
 
+import ipaddress  # noqa: E402
+
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
@@ -15,6 +17,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.api.deps import get_auth_throttle, get_client_ip, get_clock, get_mailer, get_scraper  # noqa: E402
 from app.core.db import Base, get_db  # noqa: E402
+from app.core.net import parse_ip  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.rate_limit import AuthThrottle  # noqa: E402
 
@@ -130,6 +133,34 @@ def sent_emails(mailer):
 @pytest.fixture
 def fake_scraper():
     return FakeScraper()
+
+
+PUBLIC_IP = "93.184.216.34"
+
+
+class FakeDns:
+    """Zamiast prawdziwego DNS: kazda domena -> publiczne IP, chyba ze ustawisz inaczej w .records."""
+
+    def __init__(self):
+        self.records: dict[str, list[str]] = {}
+        self.queries: list[str] = []
+
+    async def resolve(self, host, port):
+        self.queries.append(host)
+        literal = parse_ip(host)
+        if literal is not None:
+            return [literal]
+        return [ipaddress.ip_address(ip) for ip in self.records.get(host, [PUBLIC_IP])]
+
+
+@pytest.fixture(autouse=True)
+def fake_dns(monkeypatch):
+    """Ochrona przed SSRF dziala w testach naprawde, tylko bez sieci."""
+    import app.integrations.scraper.url_safety as url_safety
+
+    dns = FakeDns()
+    monkeypatch.setattr(url_safety, "_resolve", dns.resolve)
+    return dns
 
 
 @pytest.fixture

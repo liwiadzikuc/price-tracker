@@ -17,8 +17,9 @@ class FakeElement:
 class FakeDriver:
     """page_source zmienia sie z kazdym odczytem - symuluje strone dorenderowywana JS-em."""
 
-    def __init__(self, pages, elements=None, get_error=None):
+    def __init__(self, pages, elements=None, get_error=None, current_url="https://shop.example/p/1"):
         self.pages = list(pages)
+        self.current_url = current_url  # adres, na ktorym przegladarka skonczyla (po przekierowaniach)
         self.elements = elements or []
         self.get_error = get_error
         self.reads = 0

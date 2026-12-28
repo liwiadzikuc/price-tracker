@@ -5,6 +5,8 @@ from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints, model_validator
 
+from app.core.net import ALLOWED_PORTS, is_obviously_internal_host
+
 EMAIL_MAX_LENGTH = 254
 PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_BYTES = 72
@@ -38,6 +40,13 @@ def _http_url(url: str) -> str:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("URL must start with http:// or https:// and contain a domain")
+    # Szybkie odrzucenie bez DNS (pelne sprawdzenie robi scraper przy kazdym pobraniu)
+    if is_obviously_internal_host(parts.hostname):
+        raise ValueError("URL must point to a public website, not a local or internal address")
+    if parts.port is not None and parts.port not in ALLOWED_PORTS:
+        raise ValueError("URL cannot use a custom port")
+    if parts.username or parts.password:
+        raise ValueError("URL cannot contain a username or password")
     return url
 
 
