@@ -1,4 +1,4 @@
-const API = "http://localhost:8000";
+const API = window.APP_CONFIG.apiUrl;  // z config.js
 const TOKEN_KEY = "token";
 
 document.addEventListener("DOMContentLoaded", () => {

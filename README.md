@@ -44,9 +44,30 @@ Zależności idą w jedną stronę: `api → services → repositories → model
 
 ---
 
-## Uruchomienie lokalne
+## Uruchomienie w Dockerze (cała aplikacja)
 
-Wymagania: Python 3.11, Docker Desktop.
+Wymagania: Docker Desktop.
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+Strona: http://localhost:8080, dokumentacja API: http://localhost:8080/api/docs.
+
+| Kontener | Co robi |
+| :--- | :--- |
+| `web` | nginx: serwuje frontend i przekazuje `/api/...` do backendu (jeden adres, bez CORS) |
+| `api` | FastAPI + scheduler + scraper z Chromium (Selenium headless); przy starcie sam robi `alembic upgrade head` |
+| `db` | PostgreSQL 18, dane w wolumenie `db_data_pg18` |
+
+Backend nie ma opublikowanego portu — dostaje się do niego tylko nginx. Po zmianach w kodzie: `docker compose up -d --build`.
+
+---
+
+## Uruchomienie lokalne (development)
+
+Wymagania: Python 3.11, Docker Desktop (tylko baza).
 
 ```bash
 cp .env.example .env

@@ -30,6 +30,8 @@ def get_scraper() -> PriceScraper:
         settings.openai_api_key,
         headless=settings.selenium_headless,
         timeout=settings.selenium_timeout_seconds,
+        browser_path=settings.chrome_binary_path,
+        driver_path=settings.chromedriver_path,
     )
 
 

@@ -36,17 +36,28 @@ POLL_SECONDS = 0.5
 EOBUWIE_PRICE_SELECTOR = "[data-test-id='final-price']"
 
 
-def scrape_price_selenium(url: str, *, headless: bool = True, timeout: float = 20.0) -> float | None:
-    """Otwiera strone i czeka (maks. `timeout` s) az da sie z niej odczytac cene."""
+def scrape_price_selenium(
+    url: str,
+    *,
+    headless: bool = True,
+    timeout: float = 20.0,
+    browser_path: str | None = None,
+    driver_path: str | None = None,
+) -> float | None:
     with _browser_slots:
-        return _scrape(url, headless, timeout)
+        return _scrape(url, headless, timeout, browser_path, driver_path)
 
 
-def _scrape(url: str, headless: bool, timeout: float) -> float | None:
+def _scrape(url: str, headless: bool, timeout: float, browser_path: str | None, driver_path: str | None) -> float | None:
     logger.info("Selenium start: %s (headless=%s)", url, headless)
     driver = None
     try:
-        driver = uc.Chrome(options=_chrome_options(), headless=headless)
+        driver = uc.Chrome(
+            options=_chrome_options(),
+            headless=headless,
+            browser_executable_path=browser_path,
+            driver_executable_path=driver_path,
+        )
         driver.set_page_load_timeout(timeout)
         try:
             driver.get(url)

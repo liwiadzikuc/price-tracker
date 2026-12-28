@@ -123,7 +123,7 @@ def test_pipeline_no_html_goes_straight_to_selenium(pipeline):
 def test_pipeline_passes_headless_and_timeout_to_selenium(pipeline):
     pipeline.html = None
     asyncio.run(scraper.scrape_price_async("https://x", headless=False, timeout=3.0))
-    assert pipeline.selenium_kwargs == {"headless": False, "timeout": 3.0}
+    assert pipeline.selenium_kwargs == {"headless": False, "timeout": 3.0, "browser_path": None, "driver_path": None}
 
 
 def test_slow_selenium_does_not_block_other_requests(monkeypatch, pipeline):
@@ -163,6 +163,13 @@ def test_default_scraper_passes_settings_to_pipeline(monkeypatch):
         return 1.0
 
     monkeypatch.setattr(scraper_pkg, "scrape_price_async", fake_pipeline)
-    s = scraper_pkg.DefaultPriceScraper("key", headless=True, timeout=7.0)
+    s = scraper_pkg.DefaultPriceScraper("key", headless=True, timeout=7.0, browser_path="/b", driver_path="/d")
     assert asyncio.run(s.get_price("https://x")) == 1.0
-    assert seen == {"url": "https://x", "api_key": "key", "headless": True, "timeout": 7.0}
+    assert seen == {
+        "url": "https://x",
+        "api_key": "key",
+        "headless": True,
+        "timeout": 7.0,
+        "browser_path": "/b",
+        "driver_path": "/d",
+    }

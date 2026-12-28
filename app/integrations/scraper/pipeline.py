@@ -94,6 +94,8 @@ async def scrape_price_async(
     *,
     headless: bool = True,
     timeout: float = 20.0,
+    browser_path: str | None = None,
+    driver_path: str | None = None,
 ) -> float | None:
     try:
         await check_url(url)
@@ -116,7 +118,14 @@ async def scrape_price_async(
 
     logger.info("HTML and AI failed, falling back to Selenium: %s", url)
     # Selenium blokuje (kilka-kilkanascie sekund) - w osobnym watku, petla zdarzen obsluguje inne zadania
-    return await asyncio.to_thread(scrape_price_selenium, url, headless=headless, timeout=timeout)
+    return await asyncio.to_thread(
+        scrape_price_selenium,
+        url,
+        headless=headless,
+        timeout=timeout,
+        browser_path=browser_path,
+        driver_path=driver_path,
+    )
 
 
 def scrape_price(url: str) -> float | None:
