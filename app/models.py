@@ -17,6 +17,7 @@ class User(Base):
     verification_send_count = Column(Integer, nullable=False, default=0, server_default="0")
     products = relationship("Product", back_populates="owner", cascade="all, delete-orphan")
     sessions = relationship("AuthSession", back_populates="user", cascade="all, delete-orphan")
+    password_reset = relationship("PasswordReset", uselist=False, cascade="all, delete-orphan")
 
 class Product(Base):
     __tablename__ = "products"
@@ -58,3 +59,19 @@ class AuthSession(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     expires_at = Column(DateTime(timezone=True), nullable=False)
     user = relationship("User", back_populates="sessions")
+
+
+class PasswordReset(Base):
+    """Kod do resetu hasla - najwyzej jeden aktywny na uzytkownika (osobno od kodu weryfikacji konta).
+
+    Wiersz zostaje po wygasnieciu/wyczerpaniu prob, zeby dzialaly limity wysylek; po udanym
+    resecie jest usuwany.
+    """
+    __tablename__ = "password_resets"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    code = Column(String(6), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+    window_start = Column(DateTime(timezone=True), nullable=True)
+    send_count = Column(Integer, nullable=False, default=0, server_default="0")

@@ -68,13 +68,19 @@ class FakeMailer:
     """Implementuje EmailSender; zapamietuje maile. deliver=False symuluje awarie SMTP."""
 
     def __init__(self):
-        self.sent = {"verification": [], "alerts": []}
+        self.sent = {"verification": [], "alerts": [], "reset": []}
         self.deliver = True
 
     def send_verification_code(self, recipient_email, code):
         if not self.deliver:
             return False
         self.sent["verification"].append({"email": recipient_email, "code": code})
+        return True
+
+    def send_password_reset_code(self, recipient_email, code):
+        if not self.deliver:
+            return False
+        self.sent["reset"].append({"email": recipient_email, "code": code})
         return True
 
     def send_price_alert(self, recipient_email, product_name, price, target_price, product_url):

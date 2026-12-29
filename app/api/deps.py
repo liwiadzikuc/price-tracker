@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.integrations.mailer import EmailSender, SmtpEmailSender
 from app.integrations.scraper import DefaultPriceScraper, PriceScraper
+from app.repositories.password_resets import PasswordResetRepository
 from app.repositories.prices import PriceRepository
 from app.repositories.products import ProductRepository
 from app.repositories.sessions import SessionRepository
@@ -69,7 +70,12 @@ def build_price_service(db: Session, mailer: EmailSender, scraper: PriceScraper)
 
 def build_auth_service(db: Session, mailer: EmailSender, clock: Clock, throttle: AuthThrottle) -> AuthService:
     return AuthService(
-        users=UserRepository(db), sessions=SessionRepository(db), mailer=mailer, clock=clock, throttle=throttle
+        users=UserRepository(db),
+        sessions=SessionRepository(db),
+        mailer=mailer,
+        clock=clock,
+        throttle=throttle,
+        resets=PasswordResetRepository(db),
     )
 
 

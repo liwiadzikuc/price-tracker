@@ -5,10 +5,11 @@ from datetime import timedelta, timezone
 from app.core.clock import Clock
 from app.core.security import hash_password, hash_token, new_session_token, verify_password
 from app.integrations.mailer import EmailSender
-from app.models import AuthSession, User
+from app.models import AuthSession, PasswordReset, User
+from app.repositories.password_resets import PasswordResetRepository
 from app.repositories.sessions import SessionRepository
 from app.repositories.users import UserRepository
-from app.services import verification
+from app.services import password_reset, verification
 from app.services.errors import DeliveryError, RateLimitedError, RejectedError, UnauthorizedError
 from app.services.rate_limit import AuthThrottle
 from app.services.verification import VerifyResult
@@ -16,6 +17,8 @@ from app.services.verification import VerifyResult
 logger = logging.getLogger(__name__)
 
 INVALID_CREDENTIALS = "Invalid email or password"
+# jeden komunikat na kazdy blad resetu - nie zdradzamy, czy konto istnieje i czy kod wygasl
+INVALID_RESET_CODE = "Invalid or expired code"
 SESSION_TTL = timedelta(days=7)
 
 
@@ -39,12 +42,14 @@ class AuthService:
         mailer: EmailSender,
         clock: Clock,
         throttle: AuthThrottle,
+        resets: PasswordResetRepository,
     ):
         self.users = users
         self.sessions = sessions
         self.mailer = mailer
         self.clock = clock
         self.throttle = throttle
+        self.resets = resets
 
     def register(self, email: str, password: str, client_ip: str) -> RegisterResult:
         self._ensure_signup_allowed(client_ip)
@@ -126,6 +131,48 @@ class AuthService:
             raise UnauthorizedError("Session expired")
 
         return session.user
+
+    # ---------- reset hasla ----------
+
+    def request_password_reset(self, email: str, client_ip: str) -> None:
+        """Wysyla kod resetu, jesli to mozliwe. Zawsze konczy sie tak samo (bez bledu), zeby z odpowiedzi
+        nie dalo sie poznac, czy konto istnieje: nieznany adres, niezweryfikowane konto (moze sie po
+        prostu zarejestrowac jeszcze raz), limit wysylek i awaria SMTP wygladaja dla klienta identycznie."""
+        self._ensure_signup_allowed(client_ip)  # limit na IP wspolny dla wszystkiego, co wysyla maile
+
+        user = self.users.get_by_email(email)
+        if not user or not user.is_verified:
+            return
+
+        now = self.clock()
+        reset = self.resets.get(user.id)
+        if password_reset.seconds_until_can_send(reset, now):
+            logger.info("Password reset for user %s skipped: send limit", user.id)
+            return
+
+        if reset is None:
+            reset = self.resets.add(PasswordReset(user_id=user.id))
+        code = password_reset.issue_code(reset, now)
+        self.resets.commit()  # kod w bazie PRZED wysylka
+        if not self.mailer.send_password_reset_code(user.email, code):
+            logger.error("Password reset code for user %s was not delivered", user.id)
+
+    def reset_password(self, email: str, code: str, new_password: str) -> None:
+        user = self.users.get_by_email(email)
+        reset = self.resets.get(user.id) if user and user.is_verified else None
+
+        if not password_reset.check_code(reset, code, self.clock()):
+            self.resets.commit()  # zapisuje licznik blednych prob
+            raise RejectedError(INVALID_RESET_CODE)
+
+        user.password = hash_password(new_password)
+        self.resets.delete(reset)  # kod jednorazowy
+        # wylogowanie ze wszystkich urzadzen: jesli ktos przejal konto, traci dostep razem ze starym haslem
+        self.sessions.delete_all_for_user(user.id)
+        self.users.commit()
+        logger.info("Password reset for user %s", user.id)
+
+    # ---------- sprzatanie ----------
 
     def purge_expired_sessions(self) -> int:
         """Sprzatanie (scheduler): wygasla sesja jest usuwana przy probie uzycia, ale tokenow,

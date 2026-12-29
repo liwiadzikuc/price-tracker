@@ -21,3 +21,6 @@ class SessionRepository(Repository):
             .filter(AuthSession.expires_at <= now)
             .delete(synchronize_session=False)
         )
+
+    def delete_all_for_user(self, user_id: int) -> int:
+        return self.db.query(AuthSession).filter(AuthSession.user_id == user_id).delete(synchronize_session=False)

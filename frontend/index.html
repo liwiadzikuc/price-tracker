@@ -24,8 +24,24 @@
         <input id="login-password" type="password" placeholder="Hasło" required>
         <button onclick="submit">Zaloguj</button>
     </form>
+    <button type="button" id="forgot-password-btn">Nie pamiętasz hasła?</button>
 </section>
 </div>
+<section id="reset" class="hidden">
+    <h2>Reset hasła</h2>
+    <p>1. Podaj adres konta - wyślemy na niego kod.</p>
+    <form id="reset-request-form">
+        <input id="reset-email" type="email" placeholder="E-mail" maxlength="254" required>
+        <button type="submit">Wyślij kod</button>
+    </form>
+    <p>2. Wpisz kod z maila i nowe hasło.</p>
+    <form id="reset-confirm-form">
+        <input id="reset-code" placeholder="Kod z e-maila (6 cyfr)" inputmode="numeric" pattern="\d{6}" maxlength="6" required>
+        <input id="reset-password" type="password" placeholder="Nowe hasło (min. 8 znaków)" minlength="8" maxlength="72" required>
+        <button type="submit">Ustaw nowe hasło</button>
+    </form>
+    <button type="button" id="reset-back-btn">Wróć do logowania</button>
+</section>
 <section id="verify" class="hidden">
     <h2>Weryfikacja konta</h2>
     <form id="verify-form">

@@ -12,6 +12,8 @@ logger = logging.getLogger(__name__)
 class EmailSender(Protocol):
     def send_verification_code(self, recipient_email: str, code: str) -> bool: ...
 
+    def send_password_reset_code(self, recipient_email: str, code: str) -> bool: ...
+
     def send_price_alert(
         self, recipient_email: str, product_name: str, price: float, target_price: float, product_url: str
     ) -> bool: ...
@@ -33,6 +35,20 @@ class SmtpEmailSender:
     """
         if self._send(recipient_email, "Kod weryfikacyjny - Price Tracker", body):
             logger.info(f"Wysłano kod weryfikacyjny na {recipient_email}")
+            return True
+        return False
+
+    def send_password_reset_code(self, recipient_email: str, code: str) -> bool:
+        body = f"""
+    Ktoś (mamy nadzieję, że Ty) poprosił o zmianę hasła do konta Price Tracker.
+
+    Kod do ustawienia nowego hasła: {code}
+    Kod jest ważny 15 minut.
+
+    Jeśli to nie Ty - zignoruj tę wiadomość, Twoje hasło się nie zmieni.
+    """
+        if self._send(recipient_email, "Reset hasła - Price Tracker", body):
+            logger.info(f"Wysłano kod resetu hasła na {recipient_email}")
             return True
         return False
 

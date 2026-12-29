@@ -108,6 +108,16 @@ class ResendCode(BaseModel):
     email: Email
 
 
+class PasswordResetRequest(BaseModel):
+    email: Email
+
+
+class PasswordResetConfirm(BaseModel):
+    email: Email
+    code: VerificationCode
+    new_password: Password
+
+
 # ---------- produkt ----------
 
 class ProductBase(BaseModel):
