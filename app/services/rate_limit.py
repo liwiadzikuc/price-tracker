@@ -5,10 +5,13 @@ wiec to wystarcza. Restart serwera zeruje liczniki. Przy kilku workerach/serwera
 przeniesc do wspolnego miejsca (Redis albo tabela w bazie) - interfejs AuthThrottle moze zostac.
 """
 
+import ipaddress
 import math
 import threading
 from collections import deque
 from datetime import datetime, timedelta
+
+from app.core.net import parse_ip
 
 
 class SlidingWindowLimiter:
@@ -66,6 +69,26 @@ SIGNUP_WINDOW = timedelta(hours=1)
 SIGNUPS_PER_IP = 20  # /register + /resend-code: wysylaja maile, wiec limit tez na IP
 
 
+IPV6_PREFIX = 64
+
+
+def client_key(ip: str) -> str:
+    """Klucz limitu dla adresu klienta.
+
+    IPv4: sam adres. IPv6: cala siec /64 - dostawca daje zwykle jednemu klientowi cala pule /64
+    (miliardy adresow), wiec liczac kazdy adres osobno, atakujacy moglby zmieniac go przy kazdej
+    probie i nigdy nie trafic na limit. IPv4 zapisane w IPv6 (::ffff:1.2.3.4) traktujemy jak IPv4.
+    """
+    addr = parse_ip(ip)
+    if addr is None:
+        return ip  # nie-IP (np. "unknown") - bez zmian
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.IPv6Network(f"{addr}/{IPV6_PREFIX}", strict=False))
+    return str(addr)
+
+
 class AuthThrottle:
     """Decyzje "czy wpuscic" dla AuthService. Sama nie rzuca bledow - zwraca sekundy do odczekania."""
 
@@ -81,22 +104,27 @@ class AuthThrottle:
         return f"{ip}|{email}"
 
     def login_retry_after(self, email: str, ip: str, now: datetime) -> int:
+        ip = client_key(ip)
         return max(
             self._login_account_ip.retry_after(self._account_key(email, ip), now),
             self._login_ip.retry_after(ip, now),
         )
 
     def login_failed(self, email: str, ip: str, now: datetime) -> None:
+        ip = client_key(ip)
         self._login_account_ip.hit(self._account_key(email, ip), now)
         self._login_ip.hit(ip, now)
 
     def login_succeeded(self, email: str, ip: str) -> None:
+        ip = client_key(ip)
         # zerujemy tylko licznik tego konta; licznik IP zostaje - inaczej atakujacy zerowalby go,
         # logujac sie co kilka prob na wlasne konto
         self._login_account_ip.reset(self._account_key(email, ip))
 
     def signup_retry_after(self, ip: str, now: datetime) -> int:
+        ip = client_key(ip)
         return self._signup_ip.retry_after(ip, now)
 
     def signup_attempted(self, ip: str, now: datetime) -> None:
+        ip = client_key(ip)
         self._signup_ip.hit(ip, now)

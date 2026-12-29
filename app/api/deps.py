@@ -67,15 +67,19 @@ def build_price_service(db: Session, mailer: EmailSender, scraper: PriceScraper)
     )
 
 
+def build_auth_service(db: Session, mailer: EmailSender, clock: Clock, throttle: AuthThrottle) -> AuthService:
+    return AuthService(
+        users=UserRepository(db), sessions=SessionRepository(db), mailer=mailer, clock=clock, throttle=throttle
+    )
+
+
 def get_auth_service(
     db: Session = Depends(get_db),
     mailer: EmailSender = Depends(get_mailer),
     clock: Clock = Depends(get_clock),
     throttle: AuthThrottle = Depends(get_auth_throttle),
 ) -> AuthService:
-    return AuthService(
-        users=UserRepository(db), sessions=SessionRepository(db), mailer=mailer, clock=clock, throttle=throttle
-    )
+    return build_auth_service(db, mailer, clock, throttle)
 
 
 def get_product_service(db: Session = Depends(get_db)) -> ProductService:

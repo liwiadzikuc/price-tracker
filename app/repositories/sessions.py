@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from app.models import AuthSession
 from app.repositories.base import Repository
 
@@ -12,3 +14,10 @@ class SessionRepository(Repository):
 
     def delete(self, session: AuthSession) -> None:
         self.db.delete(session)
+
+    def delete_expired(self, now: datetime) -> int:
+        return (
+            self.db.query(AuthSession)
+            .filter(AuthSession.expires_at <= now)
+            .delete(synchronize_session=False)
+        )
