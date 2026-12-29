@@ -33,6 +33,17 @@ document.addEventListener("DOMContentLoaded", () => {
         verifyCode();
     });
 
+    document.getElementById("forgot-password-btn").addEventListener("click", showReset);
+    document.getElementById("reset-back-btn").addEventListener("click", hideReset);
+    document.getElementById("reset-request-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        requestPasswordReset();
+    });
+    document.getElementById("reset-confirm-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        confirmPasswordReset();
+    });
+
 });
 
 // ---------- bledy z API ----------
@@ -88,9 +99,11 @@ function updateUI() {
         document.getElementById("logged-in").style.display = "block";
         document.getElementById("not-logged-in").style.display = "none";
         document.getElementById("verify").style.display = "none";
+        document.getElementById("reset").style.display = "none";
     } else {
         document.getElementById("logged-in").style.display = "none";
         document.getElementById("verify").style.display = "none";
+        document.getElementById("reset").style.display = "none";
         document.getElementById("not-logged-in").style.display = "block";
     }
 }
@@ -146,6 +159,60 @@ async function resendCode() {
 
     alert(res.ok ? data.message : "Błąd: " + errorText(data));
 }
+
+// ---------- reset hasla ----------
+
+function showReset() {
+    // adres z formularza logowania, jesli juz go wpisano
+    document.getElementById("reset-email").value = document.getElementById("login-email").value;
+    document.getElementById("not-logged-in").style.display = "none";
+    document.getElementById("reset").style.display = "block";
+}
+
+function hideReset() {
+    document.getElementById("reset-code").value = "";
+    document.getElementById("reset-password").value = "";
+    document.getElementById("reset").style.display = "none";
+    document.getElementById("not-logged-in").style.display = "block";
+}
+
+async function requestPasswordReset() {
+    const email = document.getElementById("reset-email").value;
+
+    const res = await fetch(`${API}/password-reset/request`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email })
+    });
+    const data = await res.json();
+
+    alert(res.ok ? data.message : "Błąd: " + errorText(data));
+}
+
+async function confirmPasswordReset() {
+    const email = document.getElementById("reset-email").value;
+    if (!email) return alert("Wpisz adres e-mail w kroku 1.");
+    const code = document.getElementById("reset-code").value;
+    const new_password = document.getElementById("reset-password").value;
+
+    const res = await fetch(`${API}/password-reset/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, code, new_password })
+    });
+    const data = await res.json();
+
+    if (res.ok) {
+        alert(data.message);
+        hideReset();
+        document.getElementById("login-email").value = email;
+        document.getElementById("login-password").value = "";
+    } else {
+        alert("Błąd: " + errorText(data));
+    }
+}
+
+// ---------- rejestracja ----------
 
 async function register() {
     const email = document.getElementById("reg-email").value;

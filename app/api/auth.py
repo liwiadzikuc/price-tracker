@@ -1,12 +1,13 @@
 from fastapi import APIRouter, Depends
 
 from app.api.deps import get_auth_service, get_bearer_token, get_client_ip
-from app.schemas import ResendCode, UserCreate, UserLogin, VerifyCode
+from app.schemas import PasswordResetConfirm, PasswordResetRequest, ResendCode, UserCreate, UserLogin, VerifyCode
 from app.services.auth import AuthService
 
 router = APIRouter(tags=["auth"])
 
 RESEND_MESSAGE = "Jeśli konto istnieje i nie jest zweryfikowane, wysłaliśmy nowy kod."
+RESET_REQUEST_MESSAGE = "Jeśli konto z tym adresem istnieje, wysłaliśmy na nie kod do zmiany hasła."
 
 
 @router.post("/register")
@@ -49,3 +50,18 @@ def login(data: UserLogin, ip: str = Depends(get_client_ip), auth: AuthService =
 def logout(token: str | None = Depends(get_bearer_token), auth: AuthService = Depends(get_auth_service)):
     auth.logout(token)
     return {"message": "Wylogowano."}
+
+
+@router.post("/password-reset/request")
+def request_password_reset(
+    data: PasswordResetRequest, ip: str = Depends(get_client_ip), auth: AuthService = Depends(get_auth_service)
+):
+    # zawsze ta sama odpowiedz - nie zdradzamy, czy konto istnieje
+    auth.request_password_reset(data.email, ip)
+    return {"message": RESET_REQUEST_MESSAGE}
+
+
+@router.post("/password-reset/confirm")
+def confirm_password_reset(data: PasswordResetConfirm, auth: AuthService = Depends(get_auth_service)):
+    auth.reset_password(data.email, data.code, data.new_password)
+    return {"message": "Hasło zmienione. Zaloguj się nowym hasłem."}
